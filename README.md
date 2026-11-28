@@ -2,8 +2,18 @@
 
 翼课网学生端（`com.ekwing.students`）的 LSPosed 模块，用于自动完成**你自己账号**的客观题。
 
-与 [ekwing-auto](https://github.com/NikaCraft516/ekwing-auto)（CDP 网页版）是两个独立项目：
-网页版走浏览器调试端口，这边走 Android 进程内 hook，工具链、语言、调试方式都不同，所以分开存放。
+> **相关项目**：[ekwing-auto](https://github.com/NikaCraft516/ekwing-auto) —— 同一件事的**电脑端**实现，
+> 用 Chrome DevTools Protocol 驱动真实浏览器作答，只需要 Python，不需要 root 或 Xposed。
+>
+> 两者是两个独立项目：网页版走浏览器调试端口，这边走 Android 进程内 hook，
+> 工具链、语言、调试方式都不同，所以分开存放。
+
+| | 本项目（手机端） | [ekwing-auto](https://github.com/NikaCraft516/ekwing-auto)（电脑端） |
+|---|---|---|
+| 运行位置 | 手机 App 进程内 | 电脑上的真实浏览器 |
+| 前提 | LSPosed（root）或 LSPatch（免 root） | Python 3 + Edge/Chrome |
+| 覆盖面 | 客观题（填空/选择/判断/听写） | 同左，另含页面级操作 |
+| 依赖 | 无第三方库 | 仅标准库 |
 
 > 仅限本人账号与本人作业。不做批量换号 / 代做。
 
