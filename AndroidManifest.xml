@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.nikacraft516.ekwingx"
+    android:versionCode="8"
+    android:versionName="1.0">
+
+    <application
+        android:label="翼课助手(Xposed)"
+        android:hasCode="true">
+
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription"
+            android:value="翼课网学生端自动作答（仅本人账号）" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+
+        <!-- 独立模块形态下的入口；patch 进宿主 App 后不会用到它 -->
+        <activity
+            android:name=".SettingsActivity"
+            android:label="翼课助手"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

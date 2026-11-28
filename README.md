@@ -1,0 +1,196 @@
+# ekwing-auto-xposed
+
+翼课网学生端（`com.ekwing.students`）的 LSPosed 模块，用于自动完成**你自己账号**的客观题。
+
+与 [ekwing-auto](https://github.com/NikaCraft516/ekwing-auto)（CDP 网页版）是两个独立项目：
+网页版走浏览器调试端口，这边走 Android 进程内 hook，工具链、语言、调试方式都不同，所以分开存放。
+
+> 仅限本人账号与本人作业。不做批量换号 / 代做。
+
+## 当前进度
+
+| 阶段 | 状态 |
+|---|---|
+| 设备与环境核查 | ✅ 完成 |
+| 反编译定位 hook 点 | ✅ 完成 |
+| 侦察模块（hook 网络层，确认 App 是否拿到标准答案） | ✅ 完成 |
+| 填空题（biz 104 单句首字母填空） | ✅ 实测 A（3/3，2 秒） |
+| 选词填空（词汇-多句选词填空） | ✅ 实测 A（7/7，2 秒） |
+| 选择题 A–D（阅读理解等） | ✅ 实测 A（5/5，2 秒） |
+| 判断题 T/F（听力判断 205） | ✅ 实测 A（5/5） |
+| 词语听写（030） | ✅ 实测 A（44/44，2 秒） |
+| 填空题（biz 104 单句首字母填空） | ✅ 实测 A（3/3，2 秒） |
+| 选词填空（词汇-多句选词填空） | ✅ 实测 A（7/7，2 秒） |
+| 选择题 A–D（阅读理解等） | ✅ 实测 A（5/5，2 秒） |
+| 判断题 T/F（听力判断 205） | ✅ 实测 A（5/5） |
+
+### 听写（030）怎么做的
+
+取题响应结构不同：`data[0].ques_item[].text`（不是 `question.qus_item`）。
+
+写入模型也不一样：
+
+```
+ans[i] = 第 i 个单词        // 组件 data 里的数组，长度 = 词数
+listenInput[i]._value = 同值 // 输入框的回显
+→ 调组件自己的 doSub()
+```
+
+答案由服务器下发（44 个词），所以不需要识别语音。**纯朗读类**
+（读记词语 / 跟读 / 背诵）才是真正无法自动完成的。
+
+### 提交方法是怎么选出来的
+
+H5 里 `doSub()` 的写法是 `this[this.doType + "Sub"]()`，而 `doType` 是每个页面
+`.vue` 里写死的 prop：
+
+| 页面 | doType | 提交方法 |
+|---|---|---|
+| hwSingleChoiceSlideTab.vue | `singleChoiceSlideTab` | `singleChoiceSlideTabSub` |
+| hwListenChoice.vue | `listenChoice` | `listenChoiceSub` |
+| hwWordBlank.vue | `wordBlank` | `wordBlankSub` |
+
+所以模块**按运行时的 `doType` 决定路径**，而不是靠 `qus_item[].items` 猜 ——
+判断题的 `items` 是空的，之前按 items 判断会误走填空分支。
+
+映射规则也随之分叉：
+
+- 选择题：`hwAnswer[i] = orders[答案字母-'A']`
+- 判断题（T/F）：`hwAnswer[i] = 'T'/'F'`（无 orders，直接用答案字母）
+- 填空题：`ansMap[qid] = [答案]`
+
+### 已验证的两种链路
+
+**填空（biz 104）**
+
+```
+OkHttp hook 抓 /student/hw/getacpfcontent
+  └─ 解析 qus_item[].answer（"[l]aws" → "laws"），按 qid 建映射
+       ↓
+HwWebContentAct.onResume → 找 WebView → evaluateJavascript
+  └─ store.state.ansMap[qid] = ["laws"]      // 必须是 0 基数组
+       ↓
+调页面的 wordBlankSub()                       // 104 专用提交
+```
+
+**选择题 A–D（阅读理解等）**
+
+```
+同一份答案映射（qid → 答案字母）
+       ↓
+store.state.hwAnswer[i] = orders[字母-'A']     // 关键是这个映射：
+                                              // 答案字母当下标去查 orders
+       ↓
+调页面的 singleChoiceSlideTabSub()
+```
+
+> `orders` 是选项的显示顺序，平台每次进入都会重排。答案字母是**下标**，
+> 不是「该字母在 orders 里的位置」—— 这一点靠服务端回执 `std_ans` 反推验证。
+
+### 踩过的坑
+
+- `upSpellAns` 只传 `quesIndex` 不生效；带 `itemIndex` 时真值判断会让 0 被跳过、1 留空洞；
+- 直接调 `doSub()` 走的是 `ansArr` 路径，104 实际走 `wordBlankSub()`；
+- H5 按钮用自定义 `mobListener("tap")`，合成 `click` / `touch` 都点不动提交，最终改用直接调组件方法；
+- 页面里的 `orders` 可能是数组也可能是 JSON 字符串，两种都要兼容；
+- 泛型接口实现（`ValueCallback<String>`）和匿名内部类都会让 build-tools 34 的 R8 NPE；
+- 响应是 gzip，`peekBody().string()` 拿到的是压缩字节，要先解压。
+
+### 待做
+
+- 判断题 T/F（听力判断 205）：选项是 True/False，需要单独的映射与提交方法 `listenChoiceSub`
+- 听写（`wordSpellSub`）、选词填空（多句）
+- 把探测逻辑从「onResume 触发」改成更稳定的页面加载完成回调
+
+## 环境核查结果（2026-11-28）
+
+| 项目 | 结果 |
+|---|---|
+| 设备 | PGZ110 / Android 15 (SDK 35) / arm64-v8a |
+| Root | KernelSU（`u:r:ksu:s0`） |
+| Xposed | LSPosed（`zygisk_lsposed` + `org.lsposed.manager`） |
+| 目标 App | `com.ekwing.students` v5.2.8（versionCode 502080, targetSdk 31） |
+| 技术栈 | 原生 Java/Kotlin，6 个 dex，**无 Flutter/RN** |
+| 作业页 | 原生 Activity（`HwAllTypeListActivity`），**不是 WebView** |
+| 混淆 | 无，类名可读 |
+| 网络层 | OkHttp + Gson（无 Retrofit） |
+
+有价值的类名线索：
+
+- `com.ekwing.study.core.HwAllTypeListActivity` —— 待完成列表
+- `com.ekwing.study.core.result.HWSubmitResultActivity` —— 提交结果页
+- `com.ekwing.study.entity.HwConSubmitEntity` / `ChoiceItemEntity` / `ExamAnswerEntity`
+- `com.ekwing.study.entity.AnswerAnalysisEnitity` / `HwGrammarWordAnswerBean`
+
+## 目录结构
+
+```
+ekwing-auto-xposed/
+├─ README.md
+├─ AndroidManifest.xml
+├─ src/                    模块源码（Java）
+├─ build/                  构建产物（.gitignore）
+└─ tools/                  本地工具链，不入库
+   ├─ android-sdk/
+   ├─ jadx/
+   └─ api-82.jar
+```
+
+## 工具链
+
+不依赖 Gradle / Android Studio，用 SDK build-tools 手动构建（aapt2 → javac → d8 → apksigner），
+少装一大坨东西，也避开 AGP 对新版 JDK 的兼容问题。
+
+需要的组件见 README 的「下载清单」（另发）。
+
+## 两种使用形态
+
+### A. 独立模块（LSPosed，需要 root）
+
+安装 APK → LSPosed 启用 → 勾选作用域「翼课学生」。
+
+- 设置入口：翼课网「设置」页里的「翼课助手」一行 → 弹出面板
+- 总开关：独立 App 只能靠 root 把标志文件写进宿主目录（KernelSU 需授权一次）
+
+### B. patch 进宿主 App（LSPatch，免 root）
+
+模块本身是标准 Xposed 模块，可以直接被 LSPatch 嵌进 `com.ekwing.students`：
+
+1. LSPatch → 选择已安装的「翼课学生」
+2. 「本地模块」选中 `build/ekwingx.apk`
+3. 生成并安装 patch 后的 APK
+
+patch 之后的差异：
+
+| 项目 | 独立模块 | patch 进 App |
+|---|---|---|
+| 总开关（设置页入口的 Dialog） | ✅ 免 root | ✅ 免 root |
+| 总开关（桌面图标打开的独立 App） | ⚠️ 需要 root | 不适用 |
+| 日志读/清（Dialog 内） | ✅ 免 root | ✅ 免 root |
+| 设置入口 | ✅ | ✅（Dialog，不依赖宿主清单声明） |
+| 模块 App 是否必须安装 | 是 | **否**（代码已在宿主进程里） |
+
+> 说明：设置页入口弹出的 Dialog 跑在**宿主 App 进程**里，所以它能直接写宿主的
+> SharedPreferences、直接读写宿主的外部目录 —— 不需要 root。
+> 只有从桌面图标打开的那个独立 App 是另一个进程，才需要 root。
+
+patch 的代价：签名变化需卸载原版（丢登录态）、翼课网每次更新要重新 patch。
+
+### 对 patch 的兼容性约定
+
+- 入口类：`io.github.nikacraft516.ekwingx.MainHook`（由 `assets/xposed_init` 指定）
+- 不依赖模块 App 安装；不申请任何权限
+- 设置入口用 **Dialog** 而非 Activity —— 宿主的清单里没有我们的 Activity，启动会失败
+- hook 点：`okhttp3.internal.http.RealInterceptorChain#proceed`、
+  `Activity#onResume`（作业 H5 页）、`UserSettingPageAct#onResume`（设置入口）
+
+## 已知问题
+
+- **重装模块 APK 后 LSPosed 会停止应用它**（配置仍是启用、作用域也对，但进程里没有 hook）。
+  解决办法：LSPosed → 模块 → 翼课助手 → 把启用开关关一次再打开，然后重启翼课网。
+
+## 边界
+
+- 只处理自己账号的作业；
+- 不做批量登录 / 多账号 / 代做；
+- 模块不分发给他人使用。
