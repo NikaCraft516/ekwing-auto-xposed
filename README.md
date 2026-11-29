@@ -203,6 +203,13 @@ patch 的代价：签名变化需卸载原版（丢登录态）、翼课网每�
 
 ## 版本记录
 
+### v1.4
+
+- 修复：模块设置里的「打开翼课网」误报「未安装」
+  - 原因是 Android 11+ 的包可见性：模块 targetSdk 31，没声明 `<queries>` 时
+    `getLaunchIntentForPackage` 查不到别的 App，直接返回 null
+  - 清单加上 `<queries><package android:name="com.ekwing.students" /></queries>` 即可
+
 ### v1.3
 
 - 新增：在 LSPosed 里显示「推荐应用」
