@@ -930,6 +930,12 @@ public class MainHook implements IXposedHookLoadPackage {
                 } catch (Throwable ignore) {
                 }
                 a = a.replace("[", "").replace("]", "").trim();
+                // 翼课用 || 分隔「多个可接受答案」，提交其中一个即可；
+                // 整串提交会被判错（回执里 ans 与 std_ans 相同但 right=0）。
+                int sep = a.indexOf("||");
+                if (sep > 0) {
+                    a = a.substring(0, sep).trim();
+                }
                 out[i] = a;
                 orders[i] = item.optString("orders", "[]");
                 byId.put(String.valueOf(item.opt("id")), a);
