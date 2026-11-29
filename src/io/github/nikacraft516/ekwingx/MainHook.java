@@ -54,6 +54,12 @@ public class MainHook implements IXposedHookLoadPackage {
     /** 页面还没挂载时重试用。 */
     static android.webkit.WebView sWv;
     static int sTries;
+    /** 答案还没回来时重试用（跟页面重试分开计数）。 */
+    static int sAnsTries;
+    /** 上一次的题目页，用来判断是不是换题了。 */
+    static android.app.Activity sLastAct;
+    /** 上一次弹过提示的朗读页，避免重复弹。 */
+    static android.app.Activity sOralAct;
 
     @Override
     public void handleLoadPackage(LoadPackageParam lp) {
@@ -107,8 +113,27 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         android.app.Activity act = (android.app.Activity) o;
         String cn = act.getClass().getName();
+        // 朗读/口语题是原生页面（com.ekwing.study.oral.*），模块只做客观题，提示一下
+        if (cn.startsWith("com.ekwing.study.oral.")) {
+            if (act != sOralAct) {
+                sOralAct = act;
+                write("朗读页 " + cn + " → 提示用户自己完成");
+                toast("这是朗读/口语题，需要你自己完成（模块只做客观题）");
+            }
+            return;
+        }
         if (cn.indexOf("studyweb") < 0) {
             return;
+        }
+        // 换了一个题目页（新 Activity）→ 重置「防重复提交」和时间计数。
+        // 注意：不清 sAnswers —— 取题响应可能比 onResume 还早，
+        // 清掉会导致「答案还没回来」死等。答案是否属于当前页由 qid 匹配判断。
+        if (act != sLastAct) {
+            sLastAct = act;
+            sLastSubmit = 0;
+            sTries = 0;
+            sAnsTries = 0;
+            write("新题目页 " + cn + " → 重置提交锁");
         }
         android.webkit.WebView wv = findWebView(act.getWindow().getDecorView());
         if (wv == null) {
@@ -148,9 +173,24 @@ public class MainHook implements IXposedHookLoadPackage {
             String s = String.valueOf(value);
             write("JS[" + tag + "] " + trim(s));
             if ("sub".equals(tag)) {
-                if (s != null && s.contains("submitted")) {
+                if (s != null && (s.contains("choice:") || s.contains("fill:")
+                        || s.contains("dict:") || s.contains("submitted"))) {
                     sLastSubmit = System.currentTimeMillis();
                     sTries = 0;
+                } else if (s != null && s.contains("unsupported:")) {
+                    String t = s.substring(s.indexOf("unsupported:") + 12).replace("\"", "");
+                    write("朗读/其它题型，提示用户：" + t);
+                    toast("这是「" + t + "」题型，需要你自己完成（模块只做客观题）");
+                } else if (s != null && s.contains("nomatch:")) {
+                    // 页面上的题和手上的答案对不上 → 这一题的答案还没到，等一会儿再试
+                    if (sAnsTries < 10 && sWv != null) {
+                        sAnsTries++;
+                        write("probe: 答案与本题不匹配，第 " + sAnsTries + " 次重试");
+                        new android.os.Handler(android.os.Looper.getMainLooper())
+                                .postDelayed(new Retry(), 1500);
+                    } else {
+                        write("probe: 一直等不到本题答案，跳过");
+                    }
                 } else if (s != null && (s.contains("no store") || s.contains("no qus_item")
                         || s.contains("no hw component") || s.contains("no vue"))
                         && sTries < 6 && sWv != null) {
@@ -177,10 +217,18 @@ public class MainHook implements IXposedHookLoadPackage {
             return;
         }
         if (sAnswers == null || sAnswers.length == 0) {
-            write("probe: 暂无答案（取题接口还没回来）");
+            // 新题目的取题响应可能晚于 onResume，这里等一会儿再试，别直接放弃
+            if (sAnsTries < 10) {
+                sAnsTries++;
+                write("probe: 答案还没回来，第 " + sAnsTries + " 次重试");
+                new android.os.Handler(android.os.Looper.getMainLooper())
+                        .postDelayed(new Retry(), 1500);
+            } else {
+                write("probe: 等不到答案，放弃（可重启 App 重试）");
+            }
             return;
         }
-        if (System.currentTimeMillis() - sLastSubmit < 20000) {
+        if (System.currentTimeMillis() - sLastSubmit < 8000) {
             write("probe: 刚提交过，跳过（防重复交卷）");
             return;
         }
@@ -201,6 +249,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "if(!t)return 'no hw component';"
                 + "var dt='';"
                 + "try{dt=t.doType||(t.$options.propsData&&t.$options.propsData.doType)||'';}catch(e){}"
+                + "if(/read|speech|record|recite|follow|dubbing|aloud/i.test(dt))"
+                + "return 'unsupported:'+dt;"
                 + "var choice=/Choice|SlideTab|Judge/i.test(dt);"
                 + "var st=null;"
                 + "try{st=t.$store?t.$store.state:(vm.$store?vm.$store.state:null);}catch(e){}"
@@ -216,6 +266,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "var k=a.charCodeAt(0)-65;"
                 + "vals.push(ord[k]||a);"
                 + "}else{vals.push(a);}}"
+                + "if(hit===0&&qs.length>0)return 'nomatch:'+qs.length;"
                 + "if(choice){"
                 + "for(var j=0;j<vals.length;j++){"
                 + "try{t.$set(t.hwAnswer,j,vals[j]);}catch(e){}"
@@ -231,6 +282,33 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "catch(e){return 'err:'+e;}"
                 + "})(" + sAnswerMap + "," + arr + ")";
         wv.evaluateJavascript(js, new JsCallback("sub"));
+    }
+
+    /** 在主线程弹一句提示。 */
+    static void toast(String msg) {
+        final String m = msg;
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Toaster(m));
+        } catch (Throwable ignore) {
+        }
+    }
+
+    /** 静态嵌套类，避免匿名内部类让 d8 崩。 */
+    static class Toaster implements Runnable {
+        final String m;
+
+        Toaster(String m) {
+            this.m = m;
+        }
+
+        @Override
+        public void run() {
+            try {
+                android.widget.Toast.makeText(sCtx, m,
+                        android.widget.Toast.LENGTH_LONG).show();
+            } catch (Throwable ignore) {
+            }
+        }
     }
 
     /**
