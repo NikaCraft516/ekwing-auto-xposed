@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.nikacraft516.ekwingx"
-    android:versionCode="10"
-    android:versionName="1.2">
+    android:versionCode="11"
+    android:versionName="1.3">
 
     <application
         android:label="翼课助手(Xposed)"
@@ -12,6 +12,9 @@
         <meta-data android:name="xposeddescription"
             android:value="翼课网学生端自动作答（仅本人账号）" />
         <meta-data android:name="xposedminversion" android:value="82" />
+        <!-- 推荐作用域：LSPosed 里会显示成「推荐应用」并默认勾选 -->
+        <meta-data android:name="xposedscope"
+            android:resource="@array/xposedscope" />
 
         <!-- 独立模块形态下的入口；patch 进宿主 App 后不会用到它 -->
         <activity

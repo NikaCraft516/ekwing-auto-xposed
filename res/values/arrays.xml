@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      LSPosed / Xposed 的「推荐应用」列表：装了模块后，这些包会被自动勾选为作用域
+      （LSPosed 在模块页把它们显示成「推荐应用」）。
+    -->
+    <string-array name="xposedscope">
+        <item>com.ekwing.students</item>
+    </string-array>
+</resources>

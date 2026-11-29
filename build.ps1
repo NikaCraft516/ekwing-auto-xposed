@@ -47,12 +47,24 @@ Write-Host "     d8 exit=$LASTEXITCODE"
 $dexFile = Join-Path $dexdir 'classes.dex'
 if (-not (Test-Path $dexFile)) { throw "d8 produced no classes.dex" }
 
-# 3) aapt2 link (no resources, manifest only)
+# 3) aapt2 link
 Write-Host '[3/6] aapt2 link'
 $base = Join-Path $build 'base.apk'
 Remove-Item -Force $base -ErrorAction SilentlyContinue
+
+$resDir = Join-Path $root 'res'
+$resZip = Join-Path $build 'res.zip'
+$resArgs = @()
+if (Test-Path $resDir) {
+    Remove-Item -Force $resZip -ErrorAction SilentlyContinue
+    & $aapt2 compile --dir $resDir -o $resZip
+    if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile failed' }
+    $resArgs = @('-R', $resZip, '--auto-add-overlay')
+    Write-Host "     compiled resources: $resDir"
+}
+
 & $aapt2 link -o $base --manifest (Join-Path $root 'AndroidManifest.xml') `
-    -I $platform --min-sdk-version 21 --target-sdk-version 31
+    -I $platform --min-sdk-version 21 --target-sdk-version 31 @resArgs
 if (-not (Test-Path $base)) { throw 'aapt2 failed' }
 
 # 4) add classes.dex + assets/xposed_init
