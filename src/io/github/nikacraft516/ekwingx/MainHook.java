@@ -39,12 +39,16 @@ public class MainHook implements IXposedHookLoadPackage {
 
     static Context sCtx;
     static File sLog;
+    /** 调试脚本：存在则每次页面 onResume 后执行它并把结果写日志。 */
+    static File sEval;
     /** 最近一次 getacpfcontent 解析出的答案（按题序）。 */
     static String[] sAnswers;
     /** 每题的 orders（选项显示顺序），选择题用它换算下标。 */
     static String[] sOrders;
     /** qid -> 答案字母 的 JSON 映射，按 qid 对齐，避免下标错位。 */
     static String sAnswerMap = "{}";
+    /** qid -> 每个空的答案数组（完成句子这类一题多空用），值为 JSONArray。 */
+    static String sWordMap = "{}";
     /** 这组题是不是选择题（qus_item[].items 非空）。 */
     static boolean sChoice;
     /** 当前题型暂不支持自动作答（如听写），避免拿旧答案乱提交。 */
@@ -66,7 +70,7 @@ public class MainHook implements IXposedHookLoadPackage {
         if (!PKG.equals(lp.packageName)) {
             return;
         }
-        XposedBridge.log(TAG + "loaded pid=" + lp.processName);
+        XposedBridge.log(TAG + "loaded pid=" + lp.processName + " code=1.5");
         hookApp(lp);
         hookOkHttp(lp);
         hookAppCallback(lp);
@@ -208,6 +212,12 @@ public class MainHook implements IXposedHookLoadPackage {
             write("probe: 总开关已关闭，跳过");
             return;
         }
+        // 调试通道：App 外部目录下有 ekwingx.eval.js 就执行它并记日志，便于
+        // 在真机页面上直接探查 Vue 组件结构（不用改代码重装）。
+        if (sEvalMode()) {
+            runEval(wv);
+            return;
+        }
         if (sDumpMode()) {
             dumpState(wv);
             return;
@@ -233,18 +243,23 @@ public class MainHook implements IXposedHookLoadPackage {
             return;
         }
         String arr = new org.json.JSONArray(java.util.Arrays.asList(sAnswers)).toString();
-        String js = "(function(m,arr){"
+        String js = "(function(m,wm,arr){"
                 + "var root=document.querySelector('#app');"
                 + "var vm=root&&root.__vue__;"
                 + "if(!vm)return 'no vue';"
+                + "var st=null;"
+                + "try{st=vm.$store?vm.$store.state:null;}catch(e){}"
+                + "if(!st)return 'no store';"
                 + "var t=null;"
                 + "function walk(v,d){"
-                + "if(!v||t||d>9)return;"
+                + "if(!v||d>9)return;"
                 + "var mm=(v.$options&&v.$options.methods)||{};"
-                + "if(typeof mm.doSub==='function'&&v.list&&v.list.question"
-                + "&&v.list.question.qus_item){t=v;return;}"
+                + "if(typeof mm.doSub==='function'){"
+                + "var dd='';try{dd=v.doType||(v.$options.propsData&&v.$options.propsData.doType)||'';}catch(e){}"
+                + "if(!t)t=v;"
+                + "if(dd){t=v;return;}}"
                 + "var ch=v.$children||[];"
-                + "for(var i=0;i<ch.length&&!t;i++)walk(ch[i],d+1);}"
+                + "for(var i=0;i<ch.length;i++)walk(ch[i],d+1);}"
                 + "walk(vm,0);"
                 + "if(!t)return 'no hw component';"
                 + "var dt='';"
@@ -252,10 +267,36 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "if(/read|speech|record|recite|follow|dubbing|aloud/i.test(dt))"
                 + "return 'unsupported:'+dt;"
                 + "var choice=/Choice|SlideTab|Judge/i.test(dt);"
-                + "var st=null;"
-                + "try{st=t.$store?t.$store.state:(vm.$store?vm.$store.state:null);}catch(e){}"
-                + "if(!st)return 'no store';"
-                + "var qs=st.list.question.qus_item,vals=[],hit=0;"
+                + "var qs=(st.list&&st.list.question&&st.list.question.qus_item)||[];"
+                + "if(!qs.length)return 'no qus_item';"
+                + "var multi=0;"
+                + "for(var i=0;i<qs.length;i++){var w=wm[String(qs[i].id)];if(w&&w.length>1)multi++;}"
+                + "if(multi>0){"
+                + "var groups=[],total=0;"
+                + "for(var i=0;i<qs.length;i++){var w=wm[String(qs[i].id)]||[];groups.push(w.length);total+=w.length;}"
+                + "var ai=(typeof st.activeIndex==='number'&&st.activeIndex<qs.length)?st.activeIndex:0;"
+                + "var start=0;for(var i=0;i<ai;i++)start+=groups[i];"
+                + "var ins=document.querySelectorAll('.input-model');"
+                + "var cur=wm[String(qs[ai].id)]||[];"
+                + "for(var j=0;j<cur.length&&start+j<ins.length;j++){"
+                + "try{ins[start+j].style.webkitUserModify='read-write';"
+                + "ins[start+j].textContent=cur[j];"
+                + "ins[start+j].dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}}"
+                + "var comp=null;"
+                + "(function findArr(v,d){if(!v||comp||d>9)return;"
+                + "if(v.$data&&v.$data.ansArr)comp=v;"
+                + "var ch=v.$children||[];for(var i=0;i<ch.length&&!comp;i++)findArr(ch[i],d+1);})(vm,0);"
+                + "if(comp){try{comp.ansArr=cur.slice();}catch(e){}}"
+                + "st.ansMap=st.ansMap||{};"
+                + "for(var i=0;i<qs.length;i++){"
+                + "var w=wm[String(qs[i].id)]||[];"
+                + "try{vm.$set(st.ansMap,String(qs[i].id),w.slice());}catch(e){st.ansMap[String(qs[i].id)]=w.slice();}}"
+                + "var fn0=dt+'Sub';"
+                + "if(typeof t[fn0]!=='function')return 'no method '+fn0;"
+                + "try{t[fn0]();return 'multi:'+total+' via '+fn0+' page '+ai;}"
+                + "catch(e){return 'err:'+e;}"
+                + "}"
+                + "var vals=[],hit=0;"
                 + "for(var i=0;i<qs.length;i++){"
                 + "var a=m[String(qs[i].id)]||arr[i]||'';"
                 + "if(m[String(qs[i].id)])hit++;"
@@ -280,7 +321,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "if(typeof t[fn]!=='function')return 'no method '+fn;"
                 + "try{t[fn]();return (choice?'choice:':'fill:')+hit+'/'+vals.length+' via '+fn;}"
                 + "catch(e){return 'err:'+e;}"
-                + "})(" + sAnswerMap + "," + arr + ")";
+                + "})(" + sAnswerMap + "," + sWordMap + "," + arr + ")";
         wv.evaluateJavascript(js, new JsCallback("sub"));
     }
 
@@ -346,6 +387,54 @@ public class MainHook implements IXposedHookLoadPackage {
                     && new File(sCtx.getExternalFilesDir(null), "ekwingx.dump").exists();
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /** 找可用的调试脚本：优先 App 内部目录（/data/user/0/<pkg>/files，root 可写、App 可读），
+     *  其次外部目录（部分机型上 shell/root 创建的外部文件 App 读不到，会 EACCES）。 */
+    static File findEval() {
+        try {
+            if (sCtx != null) {
+                File in = new File(sCtx.getFilesDir(), "ekwingx.eval.js");
+                if (in.isFile() && in.length() > 0) {
+                    return in;
+                }
+            }
+            if (sEval != null && sEval.isFile() && sEval.length() > 0) {
+                return sEval;
+            }
+        } catch (Throwable t) {
+            // ignore
+        }
+        return null;
+    }
+
+    /** 有 ekwingx.eval.js 就进入「执行自定义 JS」调试模式。 */
+    static boolean sEvalMode() {
+        return findEval() != null;
+    }
+
+    /** 读文件里的 JS 丢给页面执行；结果由 JsCallback 写进日志（tag=eval）。 */
+    static void runEval(android.webkit.WebView wv) {
+        File f = findEval();
+        if (f == null) {
+            write("eval: file not found");
+            return;
+        }
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0 && bos.size() < 200000) {
+                bos.write(buf, 0, n);
+            }
+            in.close();
+            String js = new String(bos.toByteArray(), "UTF-8");
+            write("eval: loaded " + js.length() + " chars from " + f);
+            wv.evaluateJavascript(js, new JsCallback("eval"));
+        } catch (Throwable t) {
+            write("eval fail: " + t);
         }
     }
 
@@ -826,6 +915,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     dir.mkdirs();
                 }
                 sLog = new File(dir, "ekwingx.log");
+                sEval = new File(dir, "ekwingx.eval.js");
             }
             write("=== app started, log=" + sLog + " ===");
         } catch (Throwable t) {
@@ -917,15 +1007,27 @@ public class MainHook implements IXposedHookLoadPackage {
             String[] out = new String[qus.length()];
             String[] orders = new String[qus.length()];
             boolean choice = false;
+            int multi = 0;
             org.json.JSONObject byId = new org.json.JSONObject();
+            org.json.JSONObject wById = new org.json.JSONObject();
             for (int i = 0; i < qus.length(); i++) {
                 org.json.JSONObject item = qus.getJSONObject(i);
                 String raw = item.optString("answer", "");
                 String a = raw;
+                org.json.JSONArray words = null;
                 try {
                     org.json.JSONArray arr = new org.json.JSONArray(raw);
                     if (arr.length() > 0) {
-                        a = arr.getString(0);
+                        words = new org.json.JSONArray();
+                        for (int k = 0; k < arr.length(); k++) {
+                            String w = arr.optString(k, "").trim();
+                            int s2 = w.indexOf("||");
+                            if (s2 > 0) {
+                                w = w.substring(0, s2).trim();
+                            }
+                            words.put(w);
+                        }
+                        a = words.optString(0, "");
                     }
                 } catch (Throwable ignore) {
                 }
@@ -936,9 +1038,17 @@ public class MainHook implements IXposedHookLoadPackage {
                 if (sep > 0) {
                     a = a.substring(0, sep).trim();
                 }
+                if (words == null) {
+                    words = new org.json.JSONArray();
+                    words.put(a);
+                }
+                if (words.length() > 1) {
+                    multi++;
+                }
                 out[i] = a;
                 orders[i] = item.optString("orders", "[]");
                 byId.put(String.valueOf(item.opt("id")), a);
+                wById.put(String.valueOf(item.opt("id")), words);
                 org.json.JSONArray its = item.optJSONArray("items");
                 if (its != null && its.length() > 0) {
                     choice = true;
@@ -949,6 +1059,10 @@ public class MainHook implements IXposedHookLoadPackage {
             sChoice = choice;
             sUnsupported = false;
             sAnswerMap = byId.toString();
+            sWordMap = wById.toString();
+            if (multi > 0) {
+                write("multi-blank items: " + multi + "/" + out.length);
+            }
             write("answers parsed: n=" + out.length + " choice=" + choice
                     + " first=" + (out.length > 0 ? out[0] : "-"));
         } catch (Throwable t) {

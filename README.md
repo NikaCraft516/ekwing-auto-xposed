@@ -12,7 +12,7 @@
 |---|---|---|
 | 运行位置 | 手机 App 进程内 | 电脑上的真实浏览器 |
 | 前提 | LSPosed（root）或 LSPatch（免 root） | Python 3 + Edge/Chrome |
-| 覆盖面 | 客观题（填空/选择/判断/听写） | 同左，另含页面级操作 |
+| 覆盖面 | 客观题（填空/选择/判断/听写/完成句子） | 同左，另含页面级操作 |
 | 依赖 | 无第三方库 | 仅标准库 |
 
 > 仅限本人账号与本人作业。不做批量换号 / 代做。
@@ -29,6 +29,7 @@
 | 选择题 A–D（阅读理解等） | ✅ 实测 A（5/5，2 秒） |
 | 判断题 T/F（听力判断 205） | ✅ 实测 A（5/5） |
 | 词语听写（030） | ✅ 实测 A（44/44，2 秒） |
+| **完成句子（biz 118，一题多空）** | ✅ 实测 A（22/22，2 秒） |
 | 填空题（biz 104 单句首字母填空） | ✅ 实测 A（3/3，2 秒） |
 | 选词填空（词汇-多句选词填空） | ✅ 实测 A（7/7，2 秒） |
 | 选择题 A–D（阅读理解等） | ✅ 实测 A（5/5，2 秒） |
@@ -59,6 +60,14 @@ H5 里 `doSub()` 的写法是 `this[this.doType + "Sub"]()`，而 `doType` 是�
 | hwSingleChoiceSlideTab.vue | `singleChoiceSlideTab` | `singleChoiceSlideTabSub` |
 | hwListenChoice.vue | `listenChoice` | `listenChoiceSub` |
 | hwWordBlank.vue | `wordBlank` | `wordBlankSub` |
+| 完成句子（biz 118，组件名 `wordSpell`） | `wordSpell` | `wordSpellSub` |
+
+完成句子比较特殊：一题里有多条句子，每条又有多个空，
+`qus_item[].answer` 是**按空拆好的 JSON 数组**（如 `["made","more","convenient"]`），
+而 H5 用 `wordSpell` 组件的 `ansArr` + store 的 `ansMap` 存答案。
+模块现在会把整个数组写进 `ansMap[qid]`，再把当前页的 `.input-model`
+输入框按 `activeIndex` 回填并触发 `input` 事件，最后调 `wordSpellSub()`。
+实测 7 句 22 空一次提交全对。
 
 所以模块**按运行时的 `doType` 决定路径**，而不是靠 `qus_item[].items` 猜 ——
 判断题的 `items` 是空的，之前按 items 判断会误走填空分支。
@@ -108,8 +117,8 @@ store.state.hwAnswer[i] = orders[字母-'A']     // 关键是这个映射：
 
 ### 待做
 
-- 判断题 T/F（听力判断 205）：选项是 True/False，需要单独的映射与提交方法 `listenChoiceSub`
-- 听写（`wordSpellSub`）、选词填空（多句）
+- 判断题 T/F（听力判断 205）：选项是 True/False，已有 `listenChoiceSub`，但还没在真机上跑到
+- 纯朗读 / 跟读 / 背诵（原生页面）按设计不自动做，只提示
 - 把探测逻辑从「onResume 触发」改成更稳定的页面加载完成回调
 
 ## 环境核查结果（2026-11-28）
@@ -141,9 +150,11 @@ ekwing-auto-xposed/
 ├─ src/                    模块源码（Java）
 ├─ build/                  构建产物（.gitignore）
 └─ tools/                  本地工具链，不入库
-   ├─ android-sdk/
-   ├─ jadx/
-   └─ api-82.jar
+   ├─ jdk/                 JDK 17
+   ├─ android-sdk/         cmdline-tools + platform-34 + build-tools 34.0.0
+   ├─ jadx/                jadx 1.5.1（反编译 App / H5 用）
+   ├─ api-82.jar           Xposed API 82
+   └─ debug.keystore       首次 build 自动生成
 ```
 
 ## 工具链
@@ -151,7 +162,37 @@ ekwing-auto-xposed/
 不依赖 Gradle / Android Studio，用 SDK build-tools 手动构建（aapt2 → javac → d8 → apksigner），
 少装一大坨东西，也避开 AGP 对新版 JDK 的兼容问题。
 
-需要的组件见 README 的「下载清单」（另发）。
+换电脑后重新搭一套（全部放在 `tools/`，已被 `.gitignore` 排除）：
+
+| 组件 | 版本/来源 | 放置位置 |
+|---|---|---|
+| JDK | Temurin 17（`api.adoptium.net`） | `tools/jdk/jdk-17.x` |
+| Android cmdline-tools | `commandlinetools-win-*_latest.zip` | `tools/android-sdk/cmdline-tools/latest` |
+| SDK 平台 | `platforms;android-34` | 由 sdkmanager 装 |
+| 构建工具 | `build-tools;34.0.0` | 由 sdkmanager 装 |
+| Xposed API | `de.robv.android.xposed:api:82`（Maven Central 没有，用阿里云 jcenter 镜像） | `tools/api-82.jar` |
+| jadx | 1.5.1（GitHub release） | `tools/jadx` |
+
+一次性配置：
+
+```powershell
+$env:JAVA_HOME = "C:\dsh\ekwing-auto-xposed\tools\jdk\jdk-17.0.21.1+2"
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+tools\android-sdk\cmdline-tools\latest\bin\sdkmanager.bat --sdk_root=tools\android-sdk "platforms;android-34" "build-tools;34.0.0"
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
+# 产物 build\ekwingx.apk；首次会自动生成 tools\debug.keystore
+```
+
+> `api-82.jar` 镜像地址：
+> `https://maven.aliyun.com/repository/jcenter/de/robv/android/xposed/api/82/api-82.jar`
+
+### 真机调试通道
+
+- `files/ekwingx.dump`：存在时只 dump Vue 组件树，不提交
+- `files/ekwingx.eval.js`：存在时每个作业页 onResume 后执行这段 JS，结果写到日志 `JS[eval]`
+  - **必须放在 App 内部目录** `/data/user/0/com.ekwing.students/files/ekwingx.eval.js`
+    （root 可写、App 可读；放 `/sdcard/Android/data/...` 在部分机型上 App 读不到，会 EACCES）
+  - 用法：`adb push x.js /data/local/tmp/x.js && adb shell "cp /data/local/tmp/x.js /data/user/0/com.ekwing.students/files/ekwingx.eval.js && chown 10494:10494 ..."`
 
 ## 两种使用形态
 
@@ -196,12 +237,30 @@ patch 的代价：签名变化需卸载原版（丢登录态）、翼课网每�
 
 ## 已知问题
 
-- **重装模块 APK 后 LSPosed 会停止应用它**（配置仍是启用、作用域也对，但进程里没有 hook）。
-  解决办法：LSPosed → 模块 → 翼课助手 → 把启用开关关一次再打开，然后重启翼课网。
+- **重装模块 APK 后 LSPosed 会缓存旧代码**（配置仍是启用、作用域也对，但跑的还是上一版 dex）。
+  解决办法：LSPosed → 模块 → 翼课助手 → 把启用开关关一次再打开，然后强制停止并重启翼课网。
+- **换了签名不同的构建机后覆盖安装会失败**（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
+  `tools/debug.keystore` 与旧机器不同，要先卸载模块再装；卸载会清掉 LSPosed 里的启用/作用域，
+  需要重新勾一次「翼课学生」。
 - **重装翼课网 App 后，LSPosed 里的作用域会丢失**（条目随包卸载被移除）。
   需要去模块页搜索 `ekwing` 把「翼课学生」重新勾上。
 
 ## 版本记录
+
+### v1.5
+
+- 新增：适配 **完成句子（biz 118）**
+  - 取题响应里 `question.qus_item[].answer` 是每个空的答案数组，
+    例：`["made","more","convenient"]`；旧代码只取 `[0]`，所以每题只填了第一个空
+  - 现在按整组答案写入 `store.ansMap[qid] = [词1, 词2, …]`，
+    并把当前页的 `.input-model`（H5 的假输入框）按 `item-index` 回填、派发 `input` 事件，
+    最后调组件的 `wordSpellSub()`（页面 `doType = wordSpell`）
+  - 实测：同步训练 12-04「完成句子」7 句 22 空，一次提交 **A（22/22，2 秒）**
+  - 顺带把提交组件的查找改成优先看 `store.list.question.qus_item`，
+    不再依赖 `doSub` 组件上一定挂着 `list`
+- 新增：真机调试通道 `files/ekwingx.eval.js`（见「工具链 / 真机调试通道」），
+  不用重装模块就能在页面里跑 JS 探查
+- 修复：换电脑后重建 `tools/` 工具链的可复现步骤写进 README
 
 ### v1.4
 
