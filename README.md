@@ -1,6 +1,6 @@
 # ekwing-auto-xposed
 
-翼课网学生端（`com.ekwing.students`）的 LSPosed 模块，用于自动完成**你自己账号**的客观题。
+**ekwingX** —— 翼课网学生端（`com.ekwing.students`）的 LSPosed 模块，用于自动完成**你自己账号**的客观题。
 
 > **相关项目**：[ekwing-auto](https://github.com/NikaCraft516/ekwing-auto) —— 同一件事的**电脑端**实现，
 > 用 Chrome DevTools Protocol 驱动真实浏览器作答，只需要 Python，不需要 root 或 Xposed。
@@ -200,7 +200,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 安装 APK → LSPosed 启用 → 勾选作用域「翼课学生」。
 
-- 设置入口：翼课网「设置」页里的「翼课助手」一行 → 弹出面板
+- 设置入口：翼课网「设置」页里的「ekwingX」一行 → 弹出面板
 - 总开关：独立 App 只能靠 root 把标志文件写进宿主目录（KernelSU 需授权一次）
 
 ### B. patch 进宿主 App（LSPatch，免 root）
@@ -238,7 +238,7 @@ patch 的代价：签名变化需卸载原版（丢登录态）、翼课网每�
 ## 已知问题
 
 - **重装模块 APK 后 LSPosed 会缓存旧代码**（配置仍是启用、作用域也对，但跑的还是上一版 dex）。
-  解决办法：LSPosed → 模块 → 翼课助手 → 把启用开关关一次再打开，然后强制停止并重启翼课网。
+  解决办法：LSPosed → 模块 → ekwingX → 把启用开关关一次再打开，然后强制停止并重启翼课网。
 - **换了签名不同的构建机后覆盖安装会失败**（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
   `tools/debug.keystore` 与旧机器不同，要先卸载模块再装；卸载会清掉 LSPosed 里的启用/作用域，
   需要重新勾一次「翼课学生」。
@@ -246,6 +246,11 @@ patch 的代价：签名变化需卸载原版（丢登录态）、翼课网每�
   需要去模块页搜索 `ekwing` 把「翼课学生」重新勾上。
 
 ## 版本记录
+
+### v1.6
+
+- 应用名改为 **ekwingX**（桌面名称、设置页入口、面板标题统一）
+- LSPosed 模块描述改为「为翼课学生增强功能 · 自动作答客观题（仅本人账号）」
 
 ### v1.5
 

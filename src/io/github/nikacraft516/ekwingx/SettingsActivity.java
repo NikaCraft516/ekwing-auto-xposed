@@ -53,7 +53,7 @@ public class SettingsActivity extends Activity {
         root.setBackgroundColor(0xFFF7F8FA);
 
         TextView title = new TextView(this);
-        title.setText("翼课助手");
+        title.setText("ekwingX");
         title.setTextSize(24);
         title.setTextColor(0xFF1A1A1A);
         root.addView(title);
@@ -140,7 +140,7 @@ public class SettingsActivity extends Activity {
                 int code = p.waitFor();
                 msg = code == 0
                         ? (on ? "已开启自动作答" : "已关闭自动作答")
-                        : "写入失败（code " + code + "），请先给「翼课助手」授予 root";
+                        : "写入失败（code " + code + "），请先给「ekwingX」授予 root";
             } catch (Throwable t) {
                 msg = "独立模块模式下需要 root：" + t
                         + "\n（把模块 patch 进 App 后可免 root）";

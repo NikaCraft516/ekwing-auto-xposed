@@ -79,7 +79,7 @@ public class MainHook implements IXposedHookLoadPackage {
         hookSettings(lp);
     }
 
-    /** 在翼课网「设置」页插一行「翼课助手」，点开模块界面。 */
+    /** 在翼课网「设置」页插一行「ekwingX」，点开模块界面。 */
     static void hookSettings(LoadPackageParam lp) {
         try {
             Class<?> c = XposedHelpers.findClass(
@@ -562,7 +562,7 @@ public class MainHook implements IXposedHookLoadPackage {
             row.setPadding((int) (20 * d), (int) (18 * d), (int) (16 * d), (int) (18 * d));
 
             android.widget.TextView title = new android.widget.TextView(act);
-            title.setText("翼课助手");
+            title.setText("ekwingX");
             title.setTextSize(16);
             title.setTextColor(0xFF333333);
             row.addView(title, new android.widget.LinearLayout.LayoutParams(
@@ -627,7 +627,7 @@ public class MainHook implements IXposedHookLoadPackage {
             sw.setOnCheckedChangeListener(new ToggleListener(sp, tip, act));
 
             new android.app.AlertDialog.Builder(act)
-                    .setTitle("翼课助手")
+                    .setTitle("ekwingX")
                     .setView(box)
                     .setPositiveButton("关闭", null)
                     .setNeutralButton("清空日志", new ClearLog(act))
