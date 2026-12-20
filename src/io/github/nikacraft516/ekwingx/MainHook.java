@@ -67,6 +67,8 @@ public class MainHook implements IXposedHookLoadPackage {
     static android.app.Activity sLastAct;
     /** 每次 WebView 页面 resume 的探针代次；旧页面遗留的重试链自动失效，避免秒过时重复交卷。 */
     static int sProbeGen;
+    /** 秒过模式等待 essayRecite 组件挂载的重试计数。 */
+    static int sReciteTries;
     /** 上一次弹过提示的朗读页，避免重复弹。 */
     static android.app.Activity sOralAct;
 
@@ -314,6 +316,7 @@ public class MainHook implements IXposedHookLoadPackage {
             sLastSubmit = 0;
             sTries = 0;
             sAnsTries = 0;
+            sReciteTries = 0;
             write("新题目页 " + cn + " → 重置提交锁");
         }
         android.webkit.WebView wv = findWebView(act.getWindow().getDecorView());
@@ -365,7 +368,30 @@ public class MainHook implements IXposedHookLoadPackage {
         public void onReceiveValue(Object value) {
             String s = String.valueOf(value);
             write("JS[" + tag + "] " + trim(s));
-            if ("sub".equals(tag)) {
+            if ("recite".equals(tag)) {
+                if (gen != sProbeGen || sWv == null) {
+                    return;
+                }
+                if (s != null && s.contains("INSTANT_RECITE_CALLED")) {
+                    sLastSubmit = System.currentTimeMillis();
+                    sTries = 0;
+                    write("instant: 课文背诵本地98分答案已交给 H5 doSub（真实提交 hwdoitembtk）");
+                } else if (s != null && s.contains("NOT_RECITE")) {
+                    // 普通客观题页面：回到原本的 Vue 作答探针。
+                    probeObjective(sWv, gen);
+                } else if (s != null && s.contains("BUSY")) {
+                    write("instant: 课文背诵正在提交，忽略重复触发");
+                } else if (s != null && s.contains("ERR")) {
+                    write("instant: 课文背诵注入脚本报错 " + trim(s));
+                } else if (sReciteTries < 60) {
+                    // essayRecite 组件还没挂载（或 ansArr/coreList 还没准备好），90ms 后再看。
+                    sReciteTries++;
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(new Retry(gen), 90L);
+                } else {
+                    write("instant: 等待 essayRecite 组件超时");
+                }
+            } else if ("sub".equals(tag)) {
                 boolean fast = instantFastObjective();
                 if (s != null && (s.contains("choice:") || s.contains("fill:")
                         || s.contains("dict:") || s.contains("submitted"))) {
@@ -401,6 +427,37 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     static void probe(android.webkit.WebView wv, int probeGen) {
+        if (probeGen != sProbeGen) {
+            return;
+        }
+        sWv = wv;
+        if (!autoEnabled()) {
+            write("probe: 总开关已关闭，跳过");
+            return;
+        }
+        if (sEvalMode()) {
+            runEval(wv);
+            return;
+        }
+        if (sDumpMode()) {
+            dumpState(wv);
+            return;
+        }
+        if (sUnsupported) {
+            submitDictation(wv);
+            return;
+        }
+        if (instantFastObjective()) {
+            // 秒过模式先看页面是不是 H5「课文背诵」(Vue 组件 essayRecite)；
+            // 是则直接写本地 98 分答案并调它自己的 doSub；不是则回调里继续普通客观题探针。
+            wv.evaluateJavascript(buildReciteFastJs(), new JsCallback("recite", probeGen));
+            return;
+        }
+        probeObjective(wv, probeGen);
+    }
+
+    /** 秒过开启时，普通客观题仍走这里：正确答案 + 极速轮询。 */
+    static void probeObjective(android.webkit.WebView wv, int probeGen) {
         if (probeGen != sProbeGen) {
             return;
         }
@@ -521,6 +578,32 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "catch(e){return 'err:'+e;}"
                 + "})(" + sAnswerMap + "," + sWordMap + "," + arr + ")";
         wv.evaluateJavascript(js, new JsCallback("sub", probeGen));
+    }
+
+    /**
+     * H5 课文背诵（Vue essayRecite）秒做脚本。只填该组件自己的录答数据模型：
+     * ansArr 28 句，每句 score/pronunciation/integrity/fluency=98，再调它原有的 doSub()
+     * 发送 hwdoitembtk。网络请求/路由/成绩页仍由 H5 自己处理，不调用录音和评测 SDK。
+     */
+    static String buildReciteFastJs() {
+        return "(function(){try{"
+                + "var root=document.querySelector('#app'),vm=root&&root.__vue__;"
+                + "if(!vm)return 'EARLY';var c=null;"
+                + "function walk(v,d){if(!v||c||d>10)return;var n='';try{n=(v.$options.name||v.$options._componentTag||'')}catch(e){}"
+                + "if(n==='essayRecite'){c=v;return}var ch=v.$children||[];for(var i=0;i<ch.length;i++)walk(ch[i],d+1)}"
+                + "walk(vm,0);if(!c)return 'NOT_RECITE';if(c.isSubmitting)return 'BUSY';"
+                + "var src=c.ansArr||[],cores=c.coreList||[];if(!src.length||!cores.length)return 'EARLY_DATA';"
+                + "var arr=[];for(var i=0;i<src.length;i++){var s=src[i]||{},core=cores[i]||{};var it=Object.assign({},s);"
+                + "it.id=core.id||s.id;"
+                + "it.answer=core.answer_real_text||core.answer||core.realTxt||s.realTxt||s.text||'';"
+                + "it.audio='';it._from='unisound';it.recordId='instant_'+i;it.record_duration=core.duration||1000;"
+                + "it.score='98';it.pronunciation=98;it.integrity=98;it.fluency=98;arr.push(it);}"
+                + "c.$set(c,'ansArr',arr);var scores=[];for(var j=0;j<arr.length;j++)scores.push(98);"
+                + "c.$set(c,'itemScoreData',scores);"
+                + "c.canSubFlag=true;c.isSubmitting=false;c.subPopFlag=false;c.recording=false;"
+                + "try{c.doSub()}catch(e){return 'ERR '+e}"
+                + "return 'INSTANT_RECITE_CALLED n='+arr.length;"
+                + "}catch(e){return 'ERR '+e}})()";
     }
 
     /** 在主线程弹一句提示。 */
@@ -843,7 +926,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 1));
             divLp.setMargins(Ui.dp(act, 16), 0, Ui.dp(act, 16), 0);
             prefCard.addView(divider, divLp);
-            prefCard.addView(settingRow(act, "整套秒过", "客观题极速真实作答 · 朗读类本地 98 分\n支持读记词语、课文跟读", swInstant));
+            prefCard.addView(settingRow(act, "整套秒过", "客观题极速真实作答 · 朗读类本地 98 分\n读记词语 / 课文跟读 / 课文背诵", swInstant));
             sheet.body.addView(prefCard, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -903,7 +986,7 @@ public class MainHook implements IXposedHookLoadPackage {
         static void updateTip(android.widget.TextView tip, android.app.Activity act) {
             tip.setText("自动作答默认开启；关闭后进入任务不会自动作答。\n"
                     + "整套秒过默认关闭：开启后客观题跳过等待、按标准答案极速真实作答；"
-                    + "读记词语、课文跟读只在本机写入 98 分，不调用真实评测 SDK，不代表真实发音水平。\n"
+                    + "读记词语、课文跟读、课文背诵只在本机写入 98 分，不调用真实评测 SDK，不代表真实发音水平。\n"
                     + "真实评测目前支持：读记词语。");
         }
     }
