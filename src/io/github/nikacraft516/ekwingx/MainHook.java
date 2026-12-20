@@ -2,6 +2,9 @@ package io.github.nikacraft516.ekwingx;
 
 import android.app.Application;
 import android.content.Context;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -787,53 +790,102 @@ public class MainHook implements IXposedHookLoadPackage {
         static void show(final android.app.Activity act) {
             final android.content.SharedPreferences sp =
                     act.getSharedPreferences("ekwingx", 0);
-            float d = act.getResources().getDisplayMetrics().density;
-
-            android.widget.LinearLayout box = new android.widget.LinearLayout(act);
-            box.setOrientation(android.widget.LinearLayout.VERTICAL);
-            box.setPadding((int) (20 * d), (int) (8 * d), (int) (20 * d), 0);
+            MaterialSheet sheet = new MaterialSheet(act, "ekwingX", "自动化设置 · 仅限本人账号", "MODULE");
 
             final android.widget.Switch sw = new android.widget.Switch(act);
-            sw.setText("自动作答");
             sw.setChecked(sp.getBoolean("auto", true));
-            box.addView(sw);
+            Ui.styleSwitch(sw);
+            sw.setContentDescription("自动作答");
 
             final android.widget.Switch swInstant = new android.widget.Switch(act);
-            swInstant.setText("整套秒过（本地98分，非真实评测）");
             swInstant.setChecked(Instant.enabled(act));
+            Ui.styleSwitch(swInstant);
+            swInstant.setContentDescription("整套秒过");
             swInstant.setOnCheckedChangeListener(new InstantToggleListener(sp, act));
-            box.addView(swInstant);
+
+            LinearLayout prefCard = Ui.card(act, Ui.SURFACE_LOW, 24f, 4);
+            prefCard.addView(settingRow(act, "自动作答", "进入任务后自动完成已适配题型", sw));
+            View divider = new View(act);
+            divider.setBackgroundColor(Ui.OUTLINE_VARIANT);
+            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 1));
+            divLp.setMargins(Ui.dp(act, 16), 0, Ui.dp(act, 16), 0);
+            prefCard.addView(divider, divLp);
+            prefCard.addView(settingRow(act, "整套秒过", "本地 98 分 · 非真实评测\n支持读记词语、课文跟读", swInstant));
+            sheet.body.addView(prefCard, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
             final android.widget.TextView tip = new android.widget.TextView(act);
-            tip.setTextSize(12);
-            tip.setTextColor(0xFF666666);
-            tip.setPadding(0, (int) (8 * d), 0, 0);
+            tip.setTextSize(12.5f);
+            tip.setTextColor(Ui.ON_TERTIARY_CONTAINER);
+            tip.setIncludeFontPadding(false);
+            tip.setLineSpacing(Ui.dp(act, 3), 1f);
             updateTip(tip, act);
-            box.addView(tip);
+            LinearLayout note = Ui.card(act, Ui.TERTIARY_CONTAINER, 20f, 16);
+            android.widget.TextView noteTitle = Ui.text(act, "使用说明", 13f, Ui.ON_TERTIARY_CONTAINER, true);
+            note.addView(noteTitle);
+            tip.setPadding(0, Ui.dp(act, 5), 0, 0);
+            note.addView(tip);
+            LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            noteLp.topMargin = Ui.dp(act, 12);
+            sheet.body.addView(note, noteLp);
 
             sw.setOnCheckedChangeListener(new ToggleListener(sp, tip, act));
 
             final android.widget.Button aboutBtn = new android.widget.Button(act);
-            aboutBtn.setText("关于 · 检查更新");
-            aboutBtn.setAllCaps(false);
+            aboutBtn.setText("关于与检查更新");
+            Ui.styleButton(aboutBtn, Ui.SECONDARY_CONTAINER, Ui.ON_SECONDARY_CONTAINER, false);
             aboutBtn.setOnClickListener(new OpenAbout(act));
-            box.addView(aboutBtn);
+            LinearLayout.LayoutParams aboutLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 50));
+            aboutLp.topMargin = Ui.dp(act, 16);
+            sheet.body.addView(aboutBtn, aboutLp);
 
             About.autoCheck(act);
+            sheet.setNeutral("清空日志", new ClearLog(act));
+            sheet.setPositive("完成", null);
+            sheet.show();
+        }
 
-            new android.app.AlertDialog.Builder(act)
-                    .setTitle("ekwingX")
-                    .setView(box)
-                    .setPositiveButton("关闭", null)
-                    .setNeutralButton("清空日志", new ClearLog(act))
-                    .show();
+        static LinearLayout settingRow(android.app.Activity act, String title, String supporting,
+                                       android.widget.Switch sw) {
+            LinearLayout row = Ui.row(act);
+            row.setPadding(Ui.dp(act, 14), Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14));
+            row.setBackground(Ui.rounded(Ui.SURFACE_LOW, 22f, act));
+            LinearLayout col = Ui.column(act);
+            col.addView(Ui.text(act, title, 17f, Ui.ON_SURFACE, true));
+            android.widget.TextView s = Ui.text(act, supporting, 12.5f, Ui.ON_SURFACE_VARIANT, false);
+            s.setLineSpacing(Ui.dp(act, 2), 1f);
+            s.setPadding(0, Ui.dp(act, 4), 0, 0);
+            col.addView(s);
+            row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            slp.leftMargin = Ui.dp(act, 10);
+            row.addView(sw, slp);
+            row.setOnClickListener(new ToggleRow(sw));
+            return row;
         }
 
         static void updateTip(android.widget.TextView tip, android.app.Activity act) {
-            tip.setText("自动作答默认开启。关闭后进入任务不会自动作答。\n"
-                    + "「整套秒过」默认关闭：开启后读记词语不调用评测 SDK，"
-                    + "直接在本机写入 98 分并在约 1 秒内完成整套；分数不是真实评测结果，"
-                    + "仅供快速过关，提交后是否被服务器认可没有保证。\n日志：files/ekwingx.log");
+            tip.setText("自动作答默认开启；关闭后进入任务不会自动作答。\n"
+                    + "整套秒过默认关闭：只在本机写入 98 分并立刻完成，不调用真实评测 SDK，"
+                    + "不代表真实发音水平，提交是否被认可也没有保证。\n"
+                    + "真实评测目前支持：读记词语。");
+        }
+    }
+
+    static class ToggleRow implements android.view.View.OnClickListener {
+        final android.widget.Switch sw;
+
+        ToggleRow(android.widget.Switch sw) {
+            this.sw = sw;
+        }
+
+        @Override
+        public void onClick(android.view.View v) {
+            sw.toggle();
         }
     }
 
@@ -860,7 +912,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 write("instant toggle fail: " + t);
             }
             android.widget.Toast.makeText(act,
-                    checked ? "已开启整套秒过：本地98分，不调用真实评测" : "已关闭整套秒过，恢复真实评测",
+                    checked ? "已开启整套秒过：本地98分，不调用真实评测" : "已关闭整套秒过",
                     android.widget.Toast.LENGTH_LONG).show();
         }
     }
@@ -897,7 +949,7 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     /** 清空日志（在宿主进程里，直接有权限）。 */
-    static class ClearLog implements android.content.DialogInterface.OnClickListener {
+    static class ClearLog implements android.view.View.OnClickListener {
         final android.app.Activity act;
 
         ClearLog(android.app.Activity act) {
@@ -905,7 +957,7 @@ public class MainHook implements IXposedHookLoadPackage {
         }
 
         @Override
-        public void onClick(android.content.DialogInterface d, int which) {
+        public void onClick(android.view.View d) {
             try {
                 java.io.File f = new java.io.File(act.getExternalFilesDir(null), "ekwingx.log");
                 new java.io.FileOutputStream(f, false).close();

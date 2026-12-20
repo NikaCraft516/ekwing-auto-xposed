@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.nikacraft516.ekwingx"
-    android:versionCode="19"
+    android:versionCode="20"
     android:versionName="2.0">
 
     <!-- 检查更新（访问 GitHub Releases API） -->
@@ -17,6 +17,7 @@
 
     <application
         android:label="ekwingX"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:hasCode="true">
 
         <meta-data android:name="xposedmodule" android:value="true" />

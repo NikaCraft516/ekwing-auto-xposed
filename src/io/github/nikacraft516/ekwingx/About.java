@@ -32,8 +32,8 @@ import java.net.URL;
 public class About {
 
     /** 发布时和 AndroidManifest 的 versionName / versionCode 保持同步。 */
-    public static final String VERSION = "1.7";
-    public static final int VERSION_CODE = 15;
+    public static final String VERSION = "2.0";
+    public static final int VERSION_CODE = 20;
 
     public static final String AUTHOR = "NikaCraft516";
     public static final String LICENSE = "GPL-3.0";
@@ -65,49 +65,74 @@ public class About {
 
     /** 弹出「关于」面板：版本 / 项目地址 / 许可证 / 检查更新。 */
     public static void show(final Activity act) {
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(act, 22), dp(act, 8), dp(act, 22), 0);
+        MaterialSheet sheet = new MaterialSheet(act, "关于 ekwingX", "朗读与作业辅助模块 · 仅限本人账号", LICENSE);
+        LinearLayout box = sheet.body;
 
-        box.addView(line(act, "ekwingX", 22, COLOR_TEXT));
-        box.addView(line(act, "版本  " + VERSION + " (" + VERSION_CODE + ")", 14, COLOR_MUTED));
-        box.addView(line(act, "作者  " + AUTHOR, 14, COLOR_MUTED));
-        box.addView(line(act, "许可证  " + LICENSE, 14, COLOR_MUTED));
+        LinearLayout info = Ui.card(act, Ui.SURFACE_LOW, 24f, 18);
+        info.addView(infoRow(act, "版本", VERSION + "  (" + VERSION_CODE + ")"));
+        info.addView(infoDivider(act));
+        info.addView(infoRow(act, "作者", AUTHOR));
+        info.addView(infoDivider(act));
+        info.addView(infoRow(act, "许可证", LICENSE));
+        box.addView(info);
 
-        TextView url = line(act, REPO_URL, 13, COLOR_LINK);
-        url.setPadding(0, dp(act, 8), 0, dp(act, 8));
+        TextView url = Ui.text(act, REPO_URL, 13.5f, Ui.PRIMARY, true);
+        url.setPadding(dp(act, 4), dp(act, 14), dp(act, 4), dp(act, 8));
         Linkify.addLinks(url, Linkify.WEB_URLS);
         url.setMovementMethod(LinkMovementMethod.getInstance());
         box.addView(url);
 
-        final TextView status = line(act, "点「检查更新」查询 GitHub 上的最新版本", 12, COLOR_MUTED);
-        status.setPadding(0, dp(act, 10), 0, 0);
+        final TextView status = Ui.text(act, "点「检查更新」查询 GitHub 上的最新版本", 12.5f,
+                Ui.ON_SECONDARY_CONTAINER, false);
+        status.setBackground(Ui.rounded(Ui.SECONDARY_CONTAINER, 18f, act));
+        status.setPadding(dp(act, 16), dp(act, 12), dp(act, 16), dp(act, 12));
+        status.setLineSpacing(dp(act, 2), 1f);
 
-        LinearLayout row = new LinearLayout(act);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-
+        LinearLayout row = Ui.row(act);
         Button open = new Button(act);
         open.setText("打开项目");
-        open.setAllCaps(false);
+        Ui.styleButton(open, Ui.PRIMARY, Ui.ON_PRIMARY, false);
         open.setOnClickListener(new OpenUrl(act, REPO_URL));
-        row.addView(open, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp(act, 48), 1f);
+        olp.rightMargin = dp(act, 8);
+        row.addView(open, olp);
 
         Button check = new Button(act);
         check.setText("检查更新");
-        check.setAllCaps(false);
+        Ui.styleButton(check, Ui.SURFACE, Ui.PRIMARY, true);
         check.setOnClickListener(new CheckNow(act, status));
-        row.addView(check, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dp(act, 48), 1f);
+        clp.leftMargin = dp(act, 8);
+        row.addView(check, clp);
 
-        box.addView(row);
-        box.addView(status);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(act, 14);
+        box.addView(row, rlp);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(act, 12);
+        box.addView(status, slp);
 
-        new AlertDialog.Builder(act)
-                .setTitle("关于 ekwingX")
-                .setView(box)
-                .setPositiveButton("关闭", null)
-                .show();
+        sheet.setPositive("关闭", null);
+        sheet.show();
+    }
+
+    static LinearLayout infoRow(Activity act, String label, String value) {
+        LinearLayout row = Ui.row(act);
+        TextView l = Ui.text(act, label, 14f, Ui.ON_SURFACE_VARIANT, false);
+        row.addView(l, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = Ui.text(act, value, 15f, Ui.ON_SURFACE, true);
+        row.addView(v);
+        row.setPadding(0, dp(act, 6), 0, dp(act, 6));
+        return row;
+    }
+
+    static View infoDivider(Activity act) {
+        View v = new View(act);
+        v.setBackgroundColor(Ui.OUTLINE_VARIANT);
+        v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(act, 1)));
+        return v;
     }
 
     /** 自动检查：24 小时内只查一次，发现新版本弹个 Toast。 */

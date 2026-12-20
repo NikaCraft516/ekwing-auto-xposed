@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
@@ -50,67 +51,139 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.lightSystemBars(this);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(32), dp(24), dp(24));
-        root.setBackgroundColor(0xFFF7F8FA);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-        TextView title = new TextView(this);
-        title.setText("ekwingX");
-        title.setTextSize(24);
-        title.setTextColor(0xFF1A1A1A);
-        root.addView(title);
+        LinearLayout root = Ui.column(this);
+        root.setPadding(dp(22), dp(28), dp(22), dp(36));
 
-        TextView sub = new TextView(this);
-        sub.setText("打开翼课网学生端，进入作业任务后自动作答并提交。");
-        sub.setTextSize(13);
-        sub.setTextColor(0xFF666666);
-        sub.setPadding(0, dp(8), 0, dp(24));
-        root.addView(sub);
+        // Material 3 large title + tonal badge
+        LinearLayout header = Ui.row(this);
+        LinearLayout headerText = Ui.column(this);
+        TextView title = Ui.text(this, "ekwingX", 34f, Ui.ON_SURFACE, true);
+        headerText.addView(title);
+        TextView sub = Ui.text(this, "学习助手 · 让练习更省心", 14f, Ui.ON_SURFACE_VARIANT, false);
+        sub.setPadding(0, dp(5), 0, 0);
+        headerText.addView(sub);
+        header.addView(headerText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView badge = Ui.text(this, "LSPosed", 12f, Ui.ON_SECONDARY_CONTAINER, true);
+        badge.setBackground(Ui.pill(Ui.SECONDARY_CONTAINER, this));
+        badge.setPadding(dp(12), dp(6), dp(12), dp(6));
+        header.addView(badge);
+        root.addView(header);
+
+        // Hero / status card (Material primary container)
+        LinearLayout hero = Ui.card(this, Ui.PRIMARY_CONTAINER, 28f, 22);
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        heroLp.topMargin = dp(24);
+        TextView heroLabel = Ui.text(this, "当前配置", 12f, Ui.ON_PRIMARY_CONTAINER, true);
+        heroLabel.setLetterSpacing(0.08f);
+        hero.addView(heroLabel);
+        mStatus = Ui.text(this, "", 17f, Ui.ON_PRIMARY_CONTAINER, true);
+        mStatus.setLineSpacing(dp(6), 1f);
+        mStatus.setPadding(0, dp(10), 0, 0);
+        hero.addView(mStatus);
+        root.addView(hero, heroLp);
+
+        root.addView(Ui.section(this, "偏好设置"));
+        LinearLayout prefCard = Ui.card(this, Ui.SURFACE, 24f, 4);
+        prefCard.setElevation(dp(1));
 
         mSwitch = new Switch(this);
-        mSwitch.setText("自动作答");
-        mSwitch.setTextSize(16);
         mSwitch.setChecked(prefs().getBoolean(KEY_AUTO, true));
+        Ui.styleSwitch(mSwitch);
+        mSwitch.setContentDescription("自动作答");
+        prefCard.addView(settingRow("自动作答", "进入任务后自动完成已适配题型",
+                mSwitch));
+
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.OUTLINE_VARIANT);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.setMargins(dp(18), 0, dp(18), 0);
+        prefCard.addView(divider, divLp);
+
+        mInstantSwitch = new Switch(this);
+        mInstantSwitch.setChecked(prefs().getBoolean(KEY_INSTANT, false));
+        Ui.styleSwitch(mInstantSwitch);
+        mInstantSwitch.setContentDescription("整套秒过");
+        prefCard.addView(settingRow("整套秒过", "本地 98 分 · 非真实评测\n支持读记词语、课文跟读",
+                mInstantSwitch));
+        root.addView(prefCard);
+
+        // Tonal warning callout
+        LinearLayout notice = Ui.card(this, Ui.TERTIARY_CONTAINER, 20f, 16);
+        LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        noticeLp.topMargin = dp(12);
+        TextView noticeTitle = Ui.text(this, "关于整套秒过", 13f, Ui.ON_TERTIARY_CONTAINER, true);
+        notice.addView(noticeTitle);
+        TextView noticeBody = Ui.text(this,
+                "开启后直接写入本地 98 分，不调用真实评测 SDK；分数不代表真实发音水平，提交是否被认可没有保证。默认关闭。",
+                12.5f, Ui.ON_TERTIARY_CONTAINER, false);
+        noticeBody.setLineSpacing(dp(3), 1f);
+        noticeBody.setPadding(0, dp(5), 0, 0);
+        notice.addView(noticeBody);
+        root.addView(notice, noticeLp);
+
         mSwitch.setOnCheckedChangeListener((btn, checked) -> {
             prefs().edit().putBoolean(KEY_AUTO, checked).apply();
             applySwitch(checked);
             refreshStatus();
         });
-        root.addView(mSwitch);
-
-        mInstantSwitch = new Switch(this);
-        mInstantSwitch.setText("整套秒过（本地98分，非真实评测）");
-        mInstantSwitch.setTextSize(16);
-        mInstantSwitch.setChecked(prefs().getBoolean(KEY_INSTANT, false));
         mInstantSwitch.setOnCheckedChangeListener((btn, checked) -> {
             prefs().edit().putBoolean(KEY_INSTANT, checked).apply();
             applyInstant(checked);
             refreshStatus();
         });
-        root.addView(mInstantSwitch);
 
-        mStatus = new TextView(this);
-        mStatus.setTextSize(13);
-        mStatus.setTextColor(0xFF666666);
-        mStatus.setPadding(0, dp(16), 0, dp(16));
-        root.addView(mStatus);
+        root.addView(Ui.section(this, "快捷操作"));
+        root.addView(button("打开翼课网", Ui.PRIMARY, Ui.ON_PRIMARY, false, v -> openApp()));
+        root.addView(button("查看运行日志", Ui.SECONDARY_CONTAINER, Ui.ON_SECONDARY_CONTAINER, false,
+                v -> showLog()));
+        root.addView(button("关于与检查更新", Ui.SURFACE, Ui.PRIMARY, true, v -> About.show(this)));
+        root.addView(button("清空日志", Ui.SURFACE, Ui.ERROR, true, v -> clearLog()));
 
-        root.addView(button("查看日志", v -> showLog()));
-        root.addView(button("清空日志", v -> clearLog()));
-        root.addView(button("打开翼课网", v -> openApp()));
-        root.addView(button("关于 · 检查更新", v -> About.show(this)));
-
-        TextView foot = new TextView(this);
-        foot.setText("日志：/sdcard/Android/data/" + PKG + "/files/ekwingx.log");
-        foot.setTextSize(11);
-        foot.setTextColor(0xFF999999);
-        foot.setPadding(0, dp(24), 0, 0);
+        TextView foot = Ui.text(this,
+                "ekwingX v" + About.VERSION + " (" + About.VERSION_CODE + ") · " + About.LICENSE
+                        + "\n日志：" + "/sdcard/Android/data/" + PKG + "/files/ekwingx.log",
+                11.5f, Ui.ON_SURFACE_VARIANT, false);
+        foot.setGravity(Gravity.CENTER);
+        foot.setLineSpacing(dp(3), 1f);
+        foot.setPadding(dp(8), dp(26), dp(8), 0);
         root.addView(foot);
 
-        setContentView(root);
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
         refreshStatus();
+    }
+
+    /** Material 3 list item: headline + supporting text + trailing switch. */
+    private LinearLayout settingRow(String title, String supporting, Switch sw) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(dp(18), dp(15), dp(12), dp(15));
+        row.setBackground(Ui.rounded(Ui.SURFACE, 22f, this));
+        row.setMinimumHeight(dp(76));
+        LinearLayout textCol = Ui.column(this);
+        TextView t = Ui.text(this, title, 17f, Ui.ON_SURFACE, true);
+        textCol.addView(t);
+        TextView s = Ui.text(this, supporting, 13f, Ui.ON_SURFACE_VARIANT, false);
+        s.setLineSpacing(dp(2), 1f);
+        s.setPadding(0, dp(4), 0, 0);
+        textCol.addView(s);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        swLp.leftMargin = dp(12);
+        row.addView(sw, swLp);
+        row.setOnClickListener(v -> sw.toggle());
+        return row;
     }
 
     @Override
@@ -214,13 +287,13 @@ public class SettingsActivity extends Activity {
     private void refreshStatus() {
         File f = logFile();
         String st = f.exists()
-                ? "日志 " + (f.length() / 1024) + " KB"
-                : "还没有日志（尚未在 App 内运行）";
-        mStatus.setText((mSwitch.isChecked() ? "状态：自动作答已开启" : "状态：已关闭")
-                + (mInstantSwitch != null && mInstantSwitch.isChecked()
-                ? "\n整套秒过：已开启（本地98分，不调用真实评测）"
-                : "\n整套秒过：未开启")
-                + "\n" + st);
+                ? "运行日志  " + (f.length() / 1024) + " KB"
+                : "运行日志  暂无记录";
+        String auto = mSwitch.isChecked() ? "自动作答  已开启" : "自动作答  已关闭";
+        String instant = mInstantSwitch != null && mInstantSwitch.isChecked()
+                ? "整套秒过  已开启 · 本地 98 分"
+                : "整套秒过  未开启 · 真实评测优先";
+        mStatus.setText(auto + "\n" + instant + "\n" + st);
     }
 
     private void showLog() {
@@ -253,16 +326,19 @@ public class SettingsActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(10);
+        tv.setTextColor(Ui.ON_SURFACE);
+        tv.setTypeface(Typeface.MONOSPACE);
         tv.setTextIsSelectable(true);
         tv.setMovementMethod(new ScrollingMovementMethod());
-        ScrollView sv = new ScrollView(this);
-        sv.addView(tv);
-
-        new AlertDialog.Builder(this)
-                .setTitle("日志（最近 64 KB）")
-                .setView(sv)
-                .setPositiveButton("关闭", null)
-                .show();
+        tv.setBackground(Ui.rounded(Ui.SURFACE_LOW, 16f, this));
+        tv.setPadding(dp(14), dp(12), dp(14), dp(12));
+        tv.setLineSpacing(dp(2), 1f);
+        MaterialSheet sheet = new MaterialSheet(this, "运行日志", "最近 64 KB · 仅在本机查看", "LOG");
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(340));
+        sheet.body.addView(tv, tvLp);
+        sheet.setPositive("关闭", null);
+        sheet.show();
     }
 
     private void clearLog() {
@@ -291,13 +367,13 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private Button button(String text, View.OnClickListener l) {
+    private Button button(String text, int bg, int fg, boolean outlined, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(text);
-        b.setAllCaps(false);
+        Ui.styleButton(b, bg, fg, outlined);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(outlined ? 50 : 52));
         lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         return b;
