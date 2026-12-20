@@ -1,6 +1,7 @@
 package io.github.nikacraft516.ekwingx;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -39,7 +40,7 @@ public class Instant {
     static volatile boolean sTextVm;
     static volatile long sStartNanos;
 
-    static boolean enabled(Activity act) {
+    static boolean enabled(Context act) {
         try {
             return act != null && new File(act.getExternalFilesDir(null), MARKER).exists();
         } catch (Throwable t) {

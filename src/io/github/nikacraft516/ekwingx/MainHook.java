@@ -65,8 +65,19 @@ public class MainHook implements IXposedHookLoadPackage {
     static int sAnsTries;
     /** 上一次的题目页，用来判断是不是换题了。 */
     static android.app.Activity sLastAct;
+    /** 每次 WebView 页面 resume 的探针代次；旧页面遗留的重试链自动失效，避免秒过时重复交卷。 */
+    static int sProbeGen;
     /** 上一次弹过提示的朗读页，避免重复弹。 */
     static android.app.Activity sOralAct;
+
+    /** 秒过模式下，客观题仍用标准答案真实作答，只把等页面/等答案的轮询间隔压短。 */
+    static boolean instantFastObjective() {
+        try {
+            return sCtx != null && Instant.enabled(sCtx);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     @Override
     public void handleLoadPackage(LoadPackageParam lp) {
@@ -311,21 +322,26 @@ public class MainHook implements IXposedHookLoadPackage {
             return;
         }
         write("webview found in " + cn);
+        final int probeGen = ++sProbeGen;
         new android.os.Handler(android.os.Looper.getMainLooper())
-                .postDelayed(new Probe(wv), 3000);
+                .postDelayed(new Probe(wv, probeGen), instantFastObjective() ? 160L : 3000L);
     }
 
     /** 延迟 3 秒等 H5 渲染完，再跑探针。 */
     static class Probe implements Runnable {
         final android.webkit.WebView wv;
+        final int gen;
 
-        Probe(android.webkit.WebView w) {
+        Probe(android.webkit.WebView w, int gen) {
             this.wv = w;
+            this.gen = gen;
         }
 
         @Override
         public void run() {
-            probe(wv);
+            if (gen == sProbeGen) {
+                probe(wv, gen);
+            }
         }
     }
 
@@ -333,9 +349,16 @@ public class MainHook implements IXposedHookLoadPackage {
     // javac 会为泛型实现生成 Signature 属性，build-tools 34 的 R8 读它会 NPE。
     static class JsCallback implements android.webkit.ValueCallback {
         final String tag;
+        final int gen;
 
         JsCallback(String tag) {
             this.tag = tag;
+            this.gen = sProbeGen;
+        }
+
+        JsCallback(String tag, int gen) {
+            this.tag = tag;
+            this.gen = gen;
         }
 
         @Override
@@ -343,6 +366,7 @@ public class MainHook implements IXposedHookLoadPackage {
             String s = String.valueOf(value);
             write("JS[" + tag + "] " + trim(s));
             if ("sub".equals(tag)) {
+                boolean fast = instantFastObjective();
                 if (s != null && (s.contains("choice:") || s.contains("fill:")
                         || s.contains("dict:") || s.contains("submitted"))) {
                     sLastSubmit = System.currentTimeMillis();
@@ -353,26 +377,33 @@ public class MainHook implements IXposedHookLoadPackage {
                     toast("这是「" + t + "」题型，需要你自己完成（模块只做客观题）");
                 } else if (s != null && s.contains("nomatch:")) {
                     // 页面上的题和手上的答案对不上 → 这一题的答案还没到，等一会儿再试
-                    if (sAnsTries < 10 && sWv != null) {
+                    if (sAnsTries < (fast ? 50 : 10) && sWv != null) {
                         sAnsTries++;
                         write("probe: 答案与本题不匹配，第 " + sAnsTries + " 次重试");
                         new android.os.Handler(android.os.Looper.getMainLooper())
-                                .postDelayed(new Retry(), 1500);
+                                .postDelayed(new Retry(gen), fast ? 120L : 1500L);
                     } else {
                         write("probe: 一直等不到本题答案，跳过");
                     }
                 } else if (s != null && (s.contains("no store") || s.contains("no qus_item")
                         || s.contains("no hw component") || s.contains("no vue"))
-                        && sTries < 6 && sWv != null) {
+                        && sTries < (fast ? 60 : 6) && sWv != null) {
                     sTries++;
                     new android.os.Handler(android.os.Looper.getMainLooper())
-                            .postDelayed(new Retry(), 2000);
+                            .postDelayed(new Retry(gen), fast ? 110L : 2000L);
                 }
             }
         }
     }
 
     static void probe(android.webkit.WebView wv) {
+        probe(wv, sProbeGen);
+    }
+
+    static void probe(android.webkit.WebView wv, int probeGen) {
+        if (probeGen != sProbeGen) {
+            return;
+        }
         sWv = wv;
         if (!autoEnabled()) {
             write("probe: 总开关已关闭，跳过");
@@ -394,11 +425,12 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         if (sAnswers == null || sAnswers.length == 0) {
             // 新题目的取题响应可能晚于 onResume，这里等一会儿再试，别直接放弃
-            if (sAnsTries < 10) {
+            boolean fast = instantFastObjective();
+            if (sAnsTries < (fast ? 60 : 10)) {
                 sAnsTries++;
                 write("probe: 答案还没回来，第 " + sAnsTries + " 次重试");
                 new android.os.Handler(android.os.Looper.getMainLooper())
-                        .postDelayed(new Retry(), 1500);
+                        .postDelayed(new Retry(probeGen), fast ? 120L : 1500L);
             } else {
                 write("probe: 等不到答案，放弃（可重启 App 重试）");
             }
@@ -488,7 +520,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "try{t[fn]();return (choice?'choice:':'fill:')+hit+'/'+vals.length+' via '+fn;}"
                 + "catch(e){return 'err:'+e;}"
                 + "})(" + sAnswerMap + "," + sWordMap + "," + arr + ")";
-        wv.evaluateJavascript(js, new JsCallback("sub"));
+        wv.evaluateJavascript(js, new JsCallback("sub", probeGen));
     }
 
     /** 在主线程弹一句提示。 */
@@ -811,7 +843,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 1));
             divLp.setMargins(Ui.dp(act, 16), 0, Ui.dp(act, 16), 0);
             prefCard.addView(divider, divLp);
-            prefCard.addView(settingRow(act, "整套秒过", "本地 98 分 · 非真实评测\n支持读记词语、课文跟读", swInstant));
+            prefCard.addView(settingRow(act, "整套秒过", "客观题极速真实作答 · 朗读类本地 98 分\n支持读记词语、课文跟读", swInstant));
             sheet.body.addView(prefCard, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -870,8 +902,8 @@ public class MainHook implements IXposedHookLoadPackage {
 
         static void updateTip(android.widget.TextView tip, android.app.Activity act) {
             tip.setText("自动作答默认开启；关闭后进入任务不会自动作答。\n"
-                    + "整套秒过默认关闭：只在本机写入 98 分并立刻完成，不调用真实评测 SDK，"
-                    + "不代表真实发音水平，提交是否被认可也没有保证。\n"
+                    + "整套秒过默认关闭：开启后客观题跳过等待、按标准答案极速真实作答；"
+                    + "读记词语、课文跟读只在本机写入 98 分，不调用真实评测 SDK，不代表真实发音水平。\n"
                     + "真实评测目前支持：读记词语。");
         }
     }
@@ -991,10 +1023,16 @@ public class MainHook implements IXposedHookLoadPackage {
 
     /** 页面 Vue 还没挂载时，隔 2 秒再试。 */
     static class Retry implements Runnable {
+        final int gen;
+
+        Retry(int gen) {
+            this.gen = gen;
+        }
+
         @Override
         public void run() {
-            if (sWv != null) {
-                probe(sWv);
+            if (sWv != null && gen == sProbeGen) {
+                probe(sWv, gen);
             }
         }
     }

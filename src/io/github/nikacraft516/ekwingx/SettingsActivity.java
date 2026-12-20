@@ -112,7 +112,7 @@ public class SettingsActivity extends Activity {
         mInstantSwitch.setChecked(prefs().getBoolean(KEY_INSTANT, false));
         Ui.styleSwitch(mInstantSwitch);
         mInstantSwitch.setContentDescription("整套秒过");
-        prefCard.addView(settingRow("整套秒过", "本地 98 分 · 非真实评测\n支持读记词语、课文跟读",
+        prefCard.addView(settingRow("整套秒过", "客观题极速真实作答 · 朗读类本地 98 分\n支持读记词语、课文跟读",
                 mInstantSwitch));
         root.addView(prefCard);
 
@@ -124,7 +124,7 @@ public class SettingsActivity extends Activity {
         TextView noticeTitle = Ui.text(this, "关于整套秒过", 13f, Ui.ON_TERTIARY_CONTAINER, true);
         notice.addView(noticeTitle);
         TextView noticeBody = Ui.text(this,
-                "开启后直接写入本地 98 分，不调用真实评测 SDK；分数不代表真实发音水平，提交是否被认可没有保证。默认关闭。",
+                "开启后客观题直接按标准答案极速作答；读记词语、课文跟读直接写入本地 98 分，不调用真实评测 SDK，朗读分数不代表真实发音水平，提交是否被认可没有保证。默认关闭。",
                 12.5f, Ui.ON_TERTIARY_CONTAINER, false);
         noticeBody.setLineSpacing(dp(3), 1f);
         noticeBody.setPadding(0, dp(5), 0, 0);
