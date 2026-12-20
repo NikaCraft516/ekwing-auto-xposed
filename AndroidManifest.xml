@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.nikacraft516.ekwingx"
-    android:versionCode="14"
-    android:versionName="1.6">
+    android:versionCode="15"
+    android:versionName="1.7">
+
+    <!-- 检查更新（访问 GitHub Releases API） -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!--
       Android 11+ 的包可见性：不声明的话 getLaunchIntentForPackage 查不到翼课网，

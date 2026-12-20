@@ -597,6 +597,24 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
+    /** 面板里的「关于 · 检查更新」按钮 → About 面板。 */
+    static class OpenAbout implements android.view.View.OnClickListener {
+        final android.app.Activity act;
+
+        OpenAbout(android.app.Activity a) {
+            this.act = a;
+        }
+
+        @Override
+        public void onClick(android.view.View v) {
+            try {
+                About.show(act);
+            } catch (Throwable t) {
+                write("about fail: " + t);
+            }
+        }
+    }
+
     /**
      * 模块面板。刻意用 Dialog 而不是 Activity：
      * patch 进宿主 App 后，宿主的清单里没有我们的 Activity，启动会失败；
@@ -625,6 +643,14 @@ public class MainHook implements IXposedHookLoadPackage {
             box.addView(tip);
 
             sw.setOnCheckedChangeListener(new ToggleListener(sp, tip, act));
+
+            final android.widget.Button aboutBtn = new android.widget.Button(act);
+            aboutBtn.setText("关于 · 检查更新");
+            aboutBtn.setAllCaps(false);
+            aboutBtn.setOnClickListener(new OpenAbout(act));
+            box.addView(aboutBtn);
+
+            About.autoCheck(act);
 
             new android.app.AlertDialog.Builder(act)
                     .setTitle("ekwingX")
