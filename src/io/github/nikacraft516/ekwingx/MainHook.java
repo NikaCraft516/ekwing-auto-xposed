@@ -645,11 +645,12 @@ public class MainHook implements IXposedHookLoadPackage {
             sw.setOnCheckedChangeListener(new ToggleListener(sp, tip, act));
 
             final android.widget.Button aboutBtn = new android.widget.Button(act);
-            aboutBtn.setText("关于");
+            aboutBtn.setText("关于 · 检查更新");
             aboutBtn.setAllCaps(false);
             aboutBtn.setOnClickListener(new OpenAbout(act));
             box.addView(aboutBtn);
 
+            About.autoCheck(act);
 
             new android.app.AlertDialog.Builder(act)
                     .setTitle("ekwingX")

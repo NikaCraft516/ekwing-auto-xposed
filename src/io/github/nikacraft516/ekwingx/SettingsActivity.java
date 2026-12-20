@@ -85,7 +85,7 @@ public class SettingsActivity extends Activity {
         root.addView(button("查看日志", v -> showLog()));
         root.addView(button("清空日志", v -> clearLog()));
         root.addView(button("打开翼课网", v -> openApp()));
-        root.addView(button("关于", v -> About.show(this)));
+        root.addView(button("关于 · 检查更新", v -> About.show(this)));
 
         TextView foot = new TextView(this);
         foot.setText("日志：/sdcard/Android/data/" + PKG + "/files/ekwingx.log");
@@ -102,6 +102,7 @@ public class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        About.autoCheck(this);
     }
 
     private SharedPreferences prefs() {
