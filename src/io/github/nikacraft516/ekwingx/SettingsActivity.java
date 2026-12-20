@@ -35,11 +35,15 @@ public class SettingsActivity extends Activity {
     private static final String PKG = "com.ekwing.students";
     private static final String PREFS = "ekwingx";
     private static final String KEY_AUTO = "auto";
+    private static final String KEY_INSTANT = "instant";
+    private static final String INSTANT_FILE =
+            "/sdcard/Android/data/com.ekwing.students/files/ekwingx.instant";
     /** 这个文件存在 = 关闭自动作答（由本界面用 root 创建/删除）。 */
     private static final String OFF_FILE =
             "/sdcard/Android/data/com.ekwing.students/files/ekwingx.off";
 
     private Switch mSwitch;
+    private Switch mInstantSwitch;
     private TextView mStatus;
     private File mLog;
 
@@ -75,6 +79,17 @@ public class SettingsActivity extends Activity {
             refreshStatus();
         });
         root.addView(mSwitch);
+
+        mInstantSwitch = new Switch(this);
+        mInstantSwitch.setText("整套秒过（本地98分，非真实评测）");
+        mInstantSwitch.setTextSize(16);
+        mInstantSwitch.setChecked(prefs().getBoolean(KEY_INSTANT, false));
+        mInstantSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            prefs().edit().putBoolean(KEY_INSTANT, checked).apply();
+            applyInstant(checked);
+            refreshStatus();
+        });
+        root.addView(mInstantSwitch);
 
         mStatus = new TextView(this);
         mStatus.setTextSize(13);
@@ -155,12 +170,57 @@ public class SettingsActivity extends Activity {
         }).start();
     }
 
+    /**
+     * 「整套秒过」是本地写入 98 分、不调用真实评测的实验开关（默认关闭）。
+     * 在独立模块里同样用 root 在宿主 App 的外部目录创建/删除标志文件。
+     */
+    private void applyInstant(boolean on) {
+        if (PKG.equals(getPackageName())) {
+            try {
+                File marker = new File(getExternalFilesDir(null), "ekwingx.instant");
+                if (on) {
+                    marker.createNewFile();
+                } else {
+                    marker.delete();
+                }
+            } catch (Throwable t) {
+                Toast.makeText(this, "切换失败：" + t, Toast.LENGTH_LONG).show();
+            }
+            refreshStatus();
+            return;
+        }
+        final String cmd = on
+                ? "mkdir -p /sdcard/Android/data/com.ekwing.students/files && touch " + INSTANT_FILE
+                : "rm -f " + INSTANT_FILE;
+        new Thread(() -> {
+            String msg;
+            try {
+                Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                int code = p.waitFor();
+                msg = code == 0
+                        ? (on ? "已开启整套秒过：本地98分，非真实评测" : "已关闭整套秒过，恢复真实评测")
+                        : "写入失败（code " + code + "），请先给「ekwingX」授予 root";
+            } catch (Throwable t) {
+                msg = "独立模块模式下需要 root：" + t;
+            }
+            final String m = msg;
+            runOnUiThread(() -> {
+                Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+                refreshStatus();
+            });
+        }).start();
+    }
+
     private void refreshStatus() {
         File f = logFile();
         String st = f.exists()
                 ? "日志 " + (f.length() / 1024) + " KB"
                 : "还没有日志（尚未在 App 内运行）";
-        mStatus.setText((mSwitch.isChecked() ? "状态：自动作答已开启" : "状态：已关闭") + "\n" + st);
+        mStatus.setText((mSwitch.isChecked() ? "状态：自动作答已开启" : "状态：已关闭")
+                + (mInstantSwitch != null && mInstantSwitch.isChecked()
+                ? "\n整套秒过：已开启（本地98分，不调用真实评测）"
+                : "\n整套秒过：未开启")
+                + "\n" + st);
     }
 
     private void showLog() {

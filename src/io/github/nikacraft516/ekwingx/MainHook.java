@@ -77,6 +77,142 @@ public class MainHook implements IXposedHookLoadPackage {
         hookJson(lp);
         hookActivity(lp);
         hookSettings(lp);
+        hookUnisound(lp);
+        hookInstant(lp);
+    }
+
+    /** 可选「整套秒过」：读取题面数据、写入本地结果并完成；仅在 ekwingx.instant 标志存在时启用。 */
+    static void hookInstant(LoadPackageParam lp) {
+        try {
+            Class<?> vm = XposedHelpers.findClass("f.e.b0.d.r.d", lp.classLoader);
+            XposedBridge.hookAllMethods(vm, "Z", new InstantLoadHook());
+            XposedBridge.hookAllMethods(vm, "c1", new InstantStartBlockHook());
+            Class<?> countdown = XposedHelpers.findClass("f.e.b0.f.a", lp.classLoader);
+            // show() 继承自 android.app.Dialog，不在子类 declared methods 里；构造器必然在 f.e.b0.f.a 中。
+            XposedBridge.hookAllConstructors(countdown, new InstantCountdownHook());
+            Class<?> wordAct = XposedHelpers.findClass(
+                    "com.ekwing.study.oral.ReadRememberWordAct", lp.classLoader);
+            XposedBridge.hookAllMethods(wordAct, "j0", new InstantSubmitGuardHook());
+            write("instant hooks installed");
+        } catch (Throwable t) {
+            write("instant hooks FAILED: " + t);
+        }
+    }
+
+    static class InstantLoadHook extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                Instant.onViewModelLoaded(param.thisObject);
+            } catch (Throwable t) {
+                write("instant: load hook error " + t);
+            }
+        }
+    }
+
+    static class InstantStartBlockHook extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            if (Instant.isActive()) {
+                param.setResult(null);
+                write("instant: blocked real start c1()");
+            }
+        }
+    }
+
+    static class InstantCountdownHook extends XC_MethodHook {
+        @Override
+        protected void afterHookedMethod(MethodHookParam param) {
+            try {
+                Instant.onOverlayShown(param.thisObject);
+            } catch (Throwable t) {
+                write("instant: countdown hook error " + t);
+            }
+        }
+    }
+
+    /** 秒过模式可能留下比当前 Activity wordList 更多的条目；点「完成」前按题数截齐，避免崩溃。 */
+    static class InstantSubmitGuardHook extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            if (!Instant.isActive()) {
+                return;
+            }
+            try {
+                Object fixed = Instant.sanitizeSubmitAnswer(param.thisObject, param.args[0]);
+                if (fixed != null) {
+                    param.args[0] = fixed;
+                }
+            } catch (Throwable t) {
+                write("instant: submit guard warning " + t);
+            }
+        }
+    }
+
+    /** 朗读题实际走 com.unisound.edu.oraleval.sdk.sep15（不是 chivox / zhiyan）。 */
+    static void hookUnisound(LoadPackageParam lp) {
+        try {
+            Class<?> factory = XposedHelpers.findClass(
+                    "com.unisound.edu.oraleval.sdk.sep15.OralEvalSDKFactory", lp.classLoader);
+            XposedBridge.hookAllMethods(factory, "start", new UnisoundStartHook());
+            Class<?> engine = XposedHelpers.findClass(
+                    "com.ekwing.engine.unisound.UnisoundEngine", lp.classLoader);
+            XposedBridge.hookAllMethods(engine, "onStop", new UnisoundResultHook(false));
+            XposedBridge.hookAllMethods(engine, "onError", new UnisoundResultHook(true));
+            write("unisound start hook installed");
+        } catch (Throwable t) {
+            write("unisound start hook FAILED: " + t);
+        }
+    }
+
+    static class UnisoundResultHook extends XC_MethodHook {
+        final boolean error;
+
+        UnisoundResultHook(boolean error) {
+            this.error = error;
+        }
+
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            try {
+                int state = XposedHelpers.getIntField(param.thisObject, "mState");
+                if (error) {
+                    write("oral: engine onError state=" + state + " err=" + param.args[1]);
+                } else {
+                    Oral.onEngineStop(state);
+                    Object result = param.args.length > 1 ? param.args[1] : null;
+                    Object extra = param.args.length > 3 ? param.args[3] : null;
+                    write("oral: engine onStop state=" + state
+                            + " bool=" + (param.args.length > 2 ? param.args[2] : null)
+                            + " resultLen=" + (result instanceof String ? ((String) result).length() : -1)
+                            + " extraLen=" + (extra instanceof String ? ((String) extra).length() : -1)
+                            + " end=" + (param.args.length > 4 ? param.args[4] : null));
+                    if (result instanceof String) {
+                        String raw = (String) result;
+                        int p = raw.indexOf("\"score\"");
+                        if (p >= 0) {
+                            write("oral: engine result preview "
+                                    + raw.substring(Math.max(0, p - 100), Math.min(raw.length(), p + 500)));
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                write("oral: result hook error " + t);
+            }
+        }
+    }
+
+    static class UnisoundStartHook extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            try {
+                if (!Instant.isActive() && param.args.length >= 2) {
+                    Oral.attachStream(param.args[1]);
+                }
+            } catch (Throwable t) {
+                write("oral: unisound hook error " + t);
+            }
+        }
     }
 
     /** 在翼课网「设置」页插一行「ekwingX」，点开模块界面。 */
@@ -104,9 +240,18 @@ public class MainHook implements IXposedHookLoadPackage {
     static void hookActivity(LoadPackageParam lp) {
         try {
             XposedBridge.hookAllMethods(android.app.Activity.class, "onResume", new Hook("activity"));
+            XposedBridge.hookAllMethods(android.app.Activity.class, "onPause", new Hook("activityPause"));
             write("activity hook installed");
         } catch (Throwable t) {
             write("activity hook FAILED: " + t);
+        }
+    }
+
+    static void onActivityPause(XC_MethodHook.MethodHookParam param) {
+        Object o = param.thisObject;
+        if (o instanceof android.app.Activity) {
+            Instant.onPause((android.app.Activity) o);
+            Oral.onPause((android.app.Activity) o);
         }
     }
 
@@ -117,12 +262,18 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         android.app.Activity act = (android.app.Activity) o;
         String cn = act.getClass().getName();
-        // 朗读/口语题是原生页面（com.ekwing.study.oral.*），模块只做客观题，提示一下
+        // 原生朗读页：目前只适配「读记词语」，其余题型不要介入，保持原来的提示。
         if (cn.startsWith("com.ekwing.study.oral.")) {
-            if (act != sOralAct) {
+            if ("com.ekwing.study.oral.ReadRememberWordAct".equals(cn)) {
+                if (act != sOralAct) {
+                    write("朗读页 " + cn + " → 示范音直供评测 SDK");
+                }
                 sOralAct = act;
-                write("朗读页 " + cn + " → 提示用户自己完成");
-                toast("这是朗读/口语题，需要你自己完成（模块只做客观题）");
+                Oral.onResume(act);
+            } else if (act != sOralAct) {
+                sOralAct = act;
+                write("朗读页 " + cn + " → 暂未适配，提示用户自己完成");
+                toast("这是朗读/口语题，目前只适配了读记词语，需要你自己完成");
             }
             return;
         }
@@ -635,6 +786,12 @@ public class MainHook implements IXposedHookLoadPackage {
             sw.setChecked(sp.getBoolean("auto", true));
             box.addView(sw);
 
+            final android.widget.Switch swInstant = new android.widget.Switch(act);
+            swInstant.setText("整套秒过（本地98分，非真实评测）");
+            swInstant.setChecked(Instant.enabled(act));
+            swInstant.setOnCheckedChangeListener(new InstantToggleListener(sp, act));
+            box.addView(swInstant);
+
             final android.widget.TextView tip = new android.widget.TextView(act);
             tip.setTextSize(12);
             tip.setTextColor(0xFF666666);
@@ -661,7 +818,38 @@ public class MainHook implements IXposedHookLoadPackage {
         }
 
         static void updateTip(android.widget.TextView tip, android.app.Activity act) {
-            tip.setText("默认开启。关闭后进入任务不会自动作答。\n日志：files/ekwingx.log");
+            tip.setText("自动作答默认开启。关闭后进入任务不会自动作答。\n"
+                    + "「整套秒过」默认关闭：开启后读记词语不调用评测 SDK，"
+                    + "直接在本机写入 98 分并在约 1 秒内完成整套；分数不是真实评测结果，"
+                    + "仅供快速过关，提交后是否被服务器认可没有保证。\n日志：files/ekwingx.log");
+        }
+    }
+
+    static class InstantToggleListener implements android.widget.CompoundButton.OnCheckedChangeListener {
+        final android.content.SharedPreferences sp;
+        final android.app.Activity act;
+
+        InstantToggleListener(android.content.SharedPreferences sp, android.app.Activity act) {
+            this.sp = sp;
+            this.act = act;
+        }
+
+        @Override
+        public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+            try {
+                sp.edit().putBoolean("instant", checked).apply();
+                java.io.File marker = new java.io.File(act.getExternalFilesDir(null), "ekwingx.instant");
+                if (checked) {
+                    marker.createNewFile();
+                } else {
+                    marker.delete();
+                }
+            } catch (Throwable t) {
+                write("instant toggle fail: " + t);
+            }
+            android.widget.Toast.makeText(act,
+                    checked ? "已开启整套秒过：本地98分，不调用真实评测" : "已关闭整套秒过，恢复真实评测",
+                    android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
@@ -890,6 +1078,8 @@ public class MainHook implements IXposedHookLoadPackage {
                     onJson(param);
                 } else if ("activity".equals(kind)) {
                     onActivity(param);
+                } else if ("activityPause".equals(kind)) {
+                    onActivityPause(param);
                 } else if ("settings".equals(kind)) {
                     onSettings(param);
                 } else {
@@ -976,6 +1166,9 @@ public class MainHook implements IXposedHookLoadPackage {
         logRequestBody(req);
         if (url.indexOf("getacpfcontent") >= 0) {
             parseAnswers(body);
+        }
+        if (body != null && body.indexOf("word_list") >= 0) {
+            Oral.parseWordList(body);
         }
     }
 
