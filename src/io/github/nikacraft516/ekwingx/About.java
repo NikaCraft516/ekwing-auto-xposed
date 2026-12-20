@@ -219,7 +219,7 @@ public class About {
                                 Toast.LENGTH_LONG).show();
                     }
                 } else if (status != null) {
-                    status.setText("已是最新版本（" + tag + "）");
+                    status.setText("已是最新版本（v" + normalize(VERSION) + "）");
                 }
             } catch (Throwable ignore) {
             }
