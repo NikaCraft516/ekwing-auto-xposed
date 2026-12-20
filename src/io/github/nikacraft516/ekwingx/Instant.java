@@ -15,7 +15,7 @@ import de.robv.android.xposed.XposedHelpers;
  *
  * 注意：本模式不调用云知声评测，也不会向服务器上传示范音。它直接构造本地
  * EngineRecordResult（固定 98 分）写入朗读题 ViewModel 的答案列表，再走 App 自己的
- * 保存事件和完成页。分数只保证在这台手机上显示/本地缓存，不等于真实评测成绩，
+ * 保存事件和完成页。支持「读记词语」(r.d) 与「课文跟读」(s.e)。分数只保证在手机上显示/本地缓存，不等于真实评测成绩，
  * 最终提交是否被服务器认可也没有保证。只有 ekwingx.instant 标志文件存在时启用。
  */
 public class Instant {
@@ -36,6 +36,7 @@ public class Instant {
     static Object sOverlay;
     static volatile boolean sResumed;
     static volatile boolean sRunning;
+    static volatile boolean sTextVm;
     static volatile long sStartNanos;
 
     static boolean enabled(Activity act) {
@@ -99,12 +100,13 @@ public class Instant {
     /** MainHook hook 到 f.e.b0.d.r.d.Z(data) 之后调用：数据已装载，记下 ViewModel。 */
     public static void onViewModelLoaded(Object vm) {
         sVm = vm;
+        sTextVm = vm != null && "f.e.b0.d.s.e".equals(vm.getClass().getName());
         int n = -1;
         try {
-            n = XposedHelpers.getIntField(vm, F_ALL_INDEX);
+            n = XposedHelpers.getIntField(vm, sTextVm ? "g0" : F_ALL_INDEX);
         } catch (Throwable ignore) {
         }
-        MainHook.write("instant: model loaded allIndex=" + n);
+        MainHook.write("instant: model loaded kind=" + (sTextVm ? "text" : "word") + " allIndex=" + n);
         if (sResumed) {
             schedule(100L);
         }
@@ -171,9 +173,17 @@ public class Instant {
 
     static void inject(Activity act, Object vm, List<?> words) throws Exception {
         ClassLoader cl = act.getClass().getClassLoader();
+        boolean textTask = "f.e.b0.d.s.e".equals(vm.getClass().getName());
+        String fAllIndex = textTask ? "g0" : F_ALL_INDEX;
+        String fCurrentIndex = textTask ? "f0" : F_CURRENT_INDEX;
+        String fCurrentItem = textTask ? "h0" : F_CURRENT_WORD;
         // 先停掉 App 本来要自动播放提示音/自动开录的定时任务（不会写入任何真实评测结果）。
         try {
-            call(vm, "Y0");
+            if (textTask) {
+                call(vm, "X0");
+            } else {
+                call(vm, "Y0");
+            }
         } catch (Throwable t) {
             MainHook.write("instant: cancel auto prep warning " + t);
         }
@@ -186,24 +196,26 @@ public class Instant {
         ArrayList<Object> list = (ArrayList<Object>) XposedHelpers.getObjectField(vm, F_ANSWERS);
         list.clear();
         int n = words.size();
-        XposedHelpers.setIntField(vm, F_ALL_INDEX, n);
+        XposedHelpers.setIntField(vm, fAllIndex, n);
         Class<?> engineResultClass = Class.forName("com.ekwing.worklib.model.EngineRecordResult", false, cl);
         Class<?> answerItemClass = Class.forName("com.ekwing.worklib.model.UserAnswerItem", false, cl);
         Class<?> cacheItemClass = Class.forName("com.ekwing.worklib.model.UserAnswerCacheItem", false, cl);
 
         Object lastEngineResult = null;
         ArrayList<Object> submitItems = new ArrayList<Object>();
+        Object textEntity = textTask ? XposedHelpers.getObjectField(vm, F_DATA) : null;
+        String textAudioPath = textTask ? str(textEntity, "getAudioPath") : "";
         for (int i = 0; i < n; i++) {
             Object word = words.get(i);
-            XposedHelpers.setIntField(vm, F_CURRENT_INDEX, i);
-            XposedHelpers.setObjectField(vm, F_CURRENT_WORD, word);
+            XposedHelpers.setIntField(vm, fCurrentIndex, i);
+            XposedHelpers.setObjectField(vm, fCurrentItem, word);
             Object engineResult = buildEngineResult(act, cl, word, i);
             lastEngineResult = engineResult;
             String text = str(word, "getText");
             String textForEngine = str(word, "getTextForEngine");
             String translation = str(word, "getTranslation");
             String id = str(word, "getId");
-            String audioUrl = str(word, "getAudioUrl");
+            String audioUrl = textTask ? textAudioPath : str(word, "getAudioUrl");
             int audioStart = ((Number) call(word, "getAudioStart")).intValue();
             int audioDuration = ((Number) call(word, "getAudioDuration")).intValue();
             int recordDuration = ((Number) call(word, "getRecordDuration")).intValue();
@@ -256,18 +268,18 @@ public class Instant {
                 int score = ((Number) call(lastEngineResult, "getScore")).intValue();
                 Object resultObs = construct(cl, "com.ekwing.worklib.model.observe.WorkDataRecordResult",
                         new Class[]{int.class, engineResultClass}, new Object[]{Integer.valueOf(score), lastEngineResult});
-                Object resultLive = call(vm, "T0");
+                Object resultLive = call(vm, textTask ? "P0" : "T0");
                 call(resultLive, "setValue", resultObs);
             } catch (Throwable t) {
                 MainHook.write("instant: last result LiveData warning " + t);
             }
         }
-        XposedHelpers.setIntField(vm, F_CURRENT_INDEX, 0);
-        XposedHelpers.setObjectField(vm, F_CURRENT_WORD, words.get(0));
+        XposedHelpers.setIntField(vm, fCurrentIndex, 0);
+        XposedHelpers.setObjectField(vm, fCurrentItem, words.get(0));
         call(vm, "F0");
 
-        // App 的完成按钮（ReadRememberWordAct.j0 → clickSubmit）会用 OralAct.userAnswerSubmit
-        // 与 Activity 自己的 wordList 一一对应。这里显式重建一份长度严格等于题数的提交对象，
+        // App 的完成按钮（ReadRememberWordAct/ReadTextAct.j0 → clickSubmit）会用 OralAct.userAnswerSubmit
+        // 与 Activity 自己的题目列表一一对应。这里显式重建一份长度严格等于题数的提交对象，
         // 避免 ViewModel 的存活数据/迟到回调多出条目导致点「完成」时 IndexOutOfBounds。
         try {
             Object titleLive = call(vm, "N");
@@ -281,13 +293,14 @@ public class Instant {
             int wlSize = wordList instanceof List ? ((List<?>) wordList).size() : -1;
             Object old = XposedHelpers.getObjectField(act, "L");
             int uas = ((List<?>) call(old, "getContent")).size();
-            MainHook.write("instant: verified submit items=" + uas + " activityWords=" + wlSize
+            MainHook.write("instant: verified submit items=" + uas + " activityItems=" + wlSize
                     + " adapterAnswers=" + list.size());
         } catch (Throwable t) {
             MainHook.write("instant: submit object warning " + t);
         }
         long ms = (System.nanoTime() - sStartNanos) / 1000000L;
-        MainHook.write("instant: DONE n=" + n + " localScore=" + LOCAL_SCORE + " elapsedMs=" + ms);
+        MainHook.write("instant: DONE kind=" + (textTask ? "text" : "word") + " n=" + n
+                + " localScore=" + LOCAL_SCORE + " elapsedMs=" + ms);
     }
 
     /** 构造与真实 transformData 输出同类型的 EngineRecordResult；form=unisound，分数完全本地。 */

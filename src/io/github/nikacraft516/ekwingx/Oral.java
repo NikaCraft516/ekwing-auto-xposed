@@ -123,6 +123,11 @@ public class Oral {
             sHandler.removeCallbacks(sTick);
             return;
         }
+        if (!"com.ekwing.study.oral.ReadRememberWordAct".equals(act.getClass().getName())) {
+            // 课文跟读的真实评测状态机尚未适配，只在秒过模式处理（已在上面 return）。
+            sActive = false;
+            return;
+        }
         if (sActive && act == sAct) {
             return;
         }

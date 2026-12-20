@@ -87,12 +87,18 @@ public class MainHook implements IXposedHookLoadPackage {
             Class<?> vm = XposedHelpers.findClass("f.e.b0.d.r.d", lp.classLoader);
             XposedBridge.hookAllMethods(vm, "Z", new InstantLoadHook());
             XposedBridge.hookAllMethods(vm, "c1", new InstantStartBlockHook());
+            Class<?> textVm = XposedHelpers.findClass("f.e.b0.d.s.e", lp.classLoader);
+            XposedBridge.hookAllMethods(textVm, "Z", new InstantLoadHook());
+            XposedBridge.hookAllMethods(textVm, "W0", new InstantStartBlockHook());
             Class<?> countdown = XposedHelpers.findClass("f.e.b0.f.a", lp.classLoader);
             // show() 继承自 android.app.Dialog，不在子类 declared methods 里；构造器必然在 f.e.b0.f.a 中。
             XposedBridge.hookAllConstructors(countdown, new InstantCountdownHook());
             Class<?> wordAct = XposedHelpers.findClass(
                     "com.ekwing.study.oral.ReadRememberWordAct", lp.classLoader);
             XposedBridge.hookAllMethods(wordAct, "j0", new InstantSubmitGuardHook());
+            Class<?> textAct = XposedHelpers.findClass(
+                    "com.ekwing.study.oral.ReadTextAct", lp.classLoader);
+            XposedBridge.hookAllMethods(textAct, "j0", new InstantSubmitGuardHook());
             write("instant hooks installed");
         } catch (Throwable t) {
             write("instant hooks FAILED: " + t);
@@ -115,7 +121,7 @@ public class MainHook implements IXposedHookLoadPackage {
         protected void beforeHookedMethod(MethodHookParam param) {
             if (Instant.isActive()) {
                 param.setResult(null);
-                write("instant: blocked real start c1()");
+                write("instant: blocked real recording start");
             }
         }
     }
@@ -262,7 +268,7 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         android.app.Activity act = (android.app.Activity) o;
         String cn = act.getClass().getName();
-        // 原生朗读页：目前只适配「读记词语」，其余题型不要介入，保持原来的提示。
+        // 原生朗读页：读记词语支持真实评测 + 秒过；课文跟读目前支持秒过，其余保持提示。
         if (cn.startsWith("com.ekwing.study.oral.")) {
             if ("com.ekwing.study.oral.ReadRememberWordAct".equals(cn)) {
                 if (act != sOralAct) {
@@ -270,10 +276,16 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
                 sOralAct = act;
                 Oral.onResume(act);
+            } else if ("com.ekwing.study.oral.ReadTextAct".equals(cn) && Instant.enabled(act)) {
+                if (act != sOralAct) {
+                    write("朗读页 " + cn + " → 整套秒过");
+                }
+                sOralAct = act;
+                Oral.onResume(act);
             } else if (act != sOralAct) {
                 sOralAct = act;
                 write("朗读页 " + cn + " → 暂未适配，提示用户自己完成");
-                toast("这是朗读/口语题，目前只适配了读记词语，需要你自己完成");
+                toast("这是朗读/口语题，目前只适配了读记词语（真实评测/秒过）和课文跟读（秒过），需要你自己完成");
             }
             return;
         }
