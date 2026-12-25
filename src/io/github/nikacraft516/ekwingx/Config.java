@@ -25,6 +25,8 @@ public class Config {
     boolean readWord = false;
     boolean readText = false;
     boolean recite = false;
+    boolean readTarget = false;
+    boolean oralReply = false;
     /** 为后续听说套题留的字段；旧版 Avalon H5 尚未接入。 */
     boolean exam = false;
     int score = DEFAULT_SCORE;
@@ -40,6 +42,7 @@ public class Config {
             c.objective = c.enabled;
             c.objectiveMode = legacyInstant ? MODE_INSTANT : MODE_MANUAL;
             c.readWord = c.readText = c.recite = c.enabled && legacyInstant;
+            c.readTarget = c.oralReply = c.readText;
         } catch (Throwable ignore) {
         }
         return c;
@@ -77,6 +80,7 @@ public class Config {
         if (instant != null && instant.contains("yes")) {
             fallback.objectiveMode = MODE_INSTANT;
             fallback.readWord = fallback.readText = fallback.recite = true;
+            fallback.readTarget = fallback.oralReply = true;
         }
         String off = runSu("[ -f '" + host + "/ekwingx.off' ] && echo yes");
         if (off != null && off.contains("yes")) {
@@ -148,6 +152,8 @@ public class Config {
                 + "read_word=" + (c.readWord ? "1" : "0") + "\n"
                 + "read_text=" + (c.readText ? "1" : "0") + "\n"
                 + "recite=" + (c.recite ? "1" : "0") + "\n"
+                + "target_sentence=" + (c.readTarget ? "1" : "0") + "\n"
+                + "oral_reply=" + (c.oralReply ? "1" : "0") + "\n"
                 + "exam=" + (c.exam ? "1" : "0") + "\n"
                 + "score=" + c.score + "\n";
     }
@@ -155,6 +161,7 @@ public class Config {
     static Config parse(String text) {
         Config c = new Config();
         c.readWord = c.readText = c.recite = false;
+        boolean seenTarget = false, seenReply = false;
         for (String line : text.split("\\r?\\n")) {
             int p = line.indexOf('=');
             if (p <= 0) {
@@ -169,6 +176,8 @@ public class Config {
             else if ("read_word".equals(k)) c.readWord = b;
             else if ("read_text".equals(k)) c.readText = b;
             else if ("recite".equals(k)) c.recite = b;
+            else if ("target_sentence".equals(k)) { c.readTarget = b; seenTarget = true; }
+            else if ("oral_reply".equals(k)) { c.oralReply = b; seenReply = true; }
             else if ("exam".equals(k)) c.exam = b;
             else if ("score".equals(k)) {
                 try {
@@ -177,6 +186,9 @@ public class Config {
                 }
             }
         }
+        // 升级迁移：旧配置没有两个新键时，沿用原朗读秒做的启用状态。
+        if (!seenTarget) c.readTarget = c.readText || c.recite;
+        if (!seenReply) c.oralReply = c.readText || c.recite;
         return c;
     }
 

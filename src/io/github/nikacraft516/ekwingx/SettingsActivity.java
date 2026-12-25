@@ -246,9 +246,10 @@ public class SettingsActivity extends Activity implements AutoPanel.Callback {
         String obj = c.enabled && c.objective
                 ? "客观题  " + (c.objectiveMode == Config.MODE_INSTANT ? "整体秒做" : "模拟手动")
                 : "客观题  未启用";
-        int n = (c.readWord ? 1 : 0) + (c.readText ? 1 : 0) + (c.recite ? 1 : 0);
+        int n = (c.readWord ? 1 : 0) + (c.readText ? 1 : 0) + (c.recite ? 1 : 0)
+                + (c.readTarget ? 1 : 0) + (c.oralReply ? 1 : 0);
         String read = c.enabled && n > 0
-                ? "朗读题  " + n + "/3 已启用 · " + c.score + " 分"
+                ? "朗读题  " + n + "/5 已启用 · " + c.score + " 分"
                 : "朗读题  未启用";
         mStatus.setText(auto + "\n" + obj + "\n" + read + "\n" + st);
     }

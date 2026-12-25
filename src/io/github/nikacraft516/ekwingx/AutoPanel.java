@@ -42,6 +42,8 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
     Switch swReadWord;
     Switch swReadText;
     Switch swRecite;
+    Switch swReadTarget;
+    Switch swOralReply;
     RadioButton rbManual;
     RadioButton rbInstant;
     EditText etScore;
@@ -125,6 +127,12 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swRecite = makeSwitch("课文背诵整体秒做");
         readCard.addView(makeRow("课文背诵", "H5 背诵 · 28 句整套生成本地结果并提交", swRecite));
         readCard.addView(makeDivider());
+        swReadTarget = makeSwitch("读记目标句整体秒做");
+        readCard.addView(makeRow("读记目标句", "目标句朗读 · 按组整套生成本地结果并提交", swReadTarget));
+        readCard.addView(makeDivider());
+        swOralReply = makeSwitch("口头回答问题整体秒做");
+        readCard.addView(makeRow("口头回答问题", "听后作答 · 逐题生成本地结果并提交", swOralReply));
+        readCard.addView(makeDivider());
         readCard.addView(makeScoreRow());
         details.addView(readCard, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -197,7 +205,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         row.setPadding(Ui.dp(act, 14), Ui.dp(act, 13), Ui.dp(act, 12), Ui.dp(act, 13));
         LinearLayout col = Ui.column(act);
         col.addView(Ui.text(act, "朗读秒做分数", 16f, Ui.ON_SURFACE, true));
-        TextView sub = Ui.text(act, "范围 0–100，默认 98；对以上三项朗读生效", 12f, Ui.ON_SURFACE_VARIANT, false);
+        TextView sub = Ui.text(act, "范围 0–100，默认 98；对以上五项朗读生效", 12f, Ui.ON_SURFACE_VARIANT, false);
         sub.setLineSpacing(Ui.dp(act, 2), 1f);
         sub.setPadding(0, Ui.dp(act, 4), 0, 0);
         col.addView(sub);
@@ -233,6 +241,8 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swReadWord.setChecked(cfg.readWord);
         swReadText.setChecked(cfg.readText);
         swRecite.setChecked(cfg.recite);
+        swReadTarget.setChecked(cfg.readTarget);
+        swOralReply.setChecked(cfg.oralReply);
         rbManual.setChecked(cfg.objectiveMode != Config.MODE_INSTANT);
         rbInstant.setChecked(cfg.objectiveMode == Config.MODE_INSTANT);
         String scoreText = String.valueOf(cfg.score);
@@ -243,6 +253,8 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swReadWord.setAlpha(cfg.readWord ? 1f : 0.55f);
         swReadText.setAlpha(cfg.readText ? 1f : 0.55f);
         swRecite.setAlpha(cfg.recite ? 1f : 0.55f);
+        swReadTarget.setAlpha(cfg.readTarget ? 1f : 0.55f);
+        swOralReply.setAlpha(cfg.oralReply ? 1f : 0.55f);
         rbManual.setEnabled(cfg.objective);
         rbInstant.setEnabled(cfg.objective);
         loading = false;
@@ -253,8 +265,8 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         } else {
             String obj = cfg.objective ? "客观题 " + (cfg.objectiveMode == Config.MODE_INSTANT ? "整体秒做" : "模拟手动")
                     : "客观题关闭";
-            int n = (cfg.readWord ? 1 : 0) + (cfg.readText ? 1 : 0) + (cfg.recite ? 1 : 0);
-            String read = n == 0 ? "朗读题关闭" : "朗读 " + n + "/3 · " + cfg.score + " 分";
+            int n = readingCount();
+            String read = n == 0 ? "朗读题关闭" : "朗读 " + n + "/5 · " + cfg.score + " 分";
             summary.setText(obj + " · " + read);
         }
     }
@@ -287,6 +299,8 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         else if (buttonView == swReadWord) cfg.readWord = isChecked;
         else if (buttonView == swReadText) cfg.readText = isChecked;
         else if (buttonView == swRecite) cfg.recite = isChecked;
+        else if (buttonView == swReadTarget) cfg.readTarget = isChecked;
+        else if (buttonView == swOralReply) cfg.oralReply = isChecked;
         else return;
         changed();
     }
@@ -338,8 +352,8 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         } else {
             String obj = cfg.objective ? "客观题 " + (cfg.objectiveMode == Config.MODE_INSTANT ? "整体秒做" : "模拟手动")
                     : "客观题关闭";
-            int n = (cfg.readWord ? 1 : 0) + (cfg.readText ? 1 : 0) + (cfg.recite ? 1 : 0);
-            String read = n == 0 ? "朗读题关闭" : "朗读 " + n + "/3 · " + cfg.score + " 分";
+            int n = readingCount();
+            String read = n == 0 ? "朗读题关闭" : "朗读 " + n + "/5 · " + cfg.score + " 分";
             summary.setText(obj + " · " + read);
         }
     }
@@ -372,6 +386,11 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         }
         refreshSummaryOnly();
         if (callback != null) callback.onConfigChanged();
+    }
+
+    int readingCount() {
+        return (cfg.readWord ? 1 : 0) + (cfg.readText ? 1 : 0) + (cfg.recite ? 1 : 0)
+                + (cfg.readTarget ? 1 : 0) + (cfg.oralReply ? 1 : 0);
     }
 
     static class ToggleSwitch implements View.OnClickListener {

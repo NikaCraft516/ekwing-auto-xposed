@@ -291,6 +291,35 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
+    /** 混淆字段在运行时的名字，仅调试新题型时写入日志。 */
+    static void logFields(Class<?> c) {
+        try {
+            java.lang.StringBuilder sb = new java.lang.StringBuilder("FIELD ");
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                sb.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
+            }
+            write(sb.toString());
+        } catch (Throwable t) {
+            write("FIELD dump fail " + t);
+        }
+        try {
+            for (int level = 0; level < 2; level++) {
+                Class<?> cur = level == 0 ? c : c.getSuperclass();
+                if (cur == null) continue;
+                java.lang.StringBuilder sb = new java.lang.StringBuilder("METHODS " + cur.getSimpleName() + " ");
+                for (java.lang.reflect.Method m : cur.getDeclaredMethods()) {
+                    String n = m.getName();
+                    if (n.startsWith("get") || n.equals("clickSubmit") || n.equals("reqPostParamsHwDoItem")) {
+                        sb.append(n).append('/').append(m.getParameterTypes().length).append(' ');
+                    }
+                }
+                write(sb.toString());
+            }
+        } catch (Throwable t) {
+            write("METHOD dump fail " + t);
+        }
+    }
+
     static void onActivity(XC_MethodHook.MethodHookParam param) {
         Object o = param.thisObject;
         if (!(o instanceof android.app.Activity)) {
@@ -319,10 +348,30 @@ public class MainHook implements IXposedHookLoadPackage {
                 if (on) {
                     Oral.onResume(act);
                 }
+            } else if ("com.ekwing.study.oral.ReadRememberAct".equals(cn)) {
+                boolean on = ac.enabled && ac.readTarget;
+                if (act != sOralAct) {
+                    write("朗读页 " + cn + " → 读记目标句整体秒做=" + on);
+                    logFields(act.getClass());
+                }
+                sOralAct = act;
+                if (on) {
+                    InstantMore.onTargetSentence(act);
+                }
+            } else if ("com.ekwing.study.oral.OralReplyAct".equals(cn)) {
+                boolean on = ac.enabled && ac.oralReply;
+                if (act != sOralAct) {
+                    write("朗读页 " + cn + " → 口头回答问题整体秒做=" + on);
+                    logFields(act.getClass());
+                }
+                sOralAct = act;
+                if (on) {
+                    InstantMore.onOralReply(act);
+                }
             } else if (act != sOralAct) {
                 sOralAct = act;
                 write("朗读页 " + cn + " → 暂未适配");
-                toast("这是朗读/口语题，目前只适配了读记词语、课文跟读的整体秒做，需要你自己完成");
+                toast("这是朗读/口语题，当前题型暂未适配，需要你自己完成");
             }
             return;
         }

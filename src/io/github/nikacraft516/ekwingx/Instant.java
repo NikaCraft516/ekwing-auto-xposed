@@ -314,7 +314,10 @@ public class Instant {
 
     /** 构造与真实 transformData 输出同类型的 EngineRecordResult；form=unisound，分数完全本地。 */
     static Object buildEngineResult(Activity act, ClassLoader cl, Object word, int index, int localScore) throws Exception {
-        String text = str(word, "getText");
+        return buildEngineResultForText(act, cl, str(word, "getText"), index, localScore);
+    }
+
+    static Object buildEngineResultForText(Activity act, ClassLoader cl, String text, int index, int localScore) throws Exception {
         Class<?> rrClass = Class.forName("com.ekwing.engine.RecordResult", false, cl);
         Object rr = XposedHelpers.newInstance(rrClass);
         XposedHelpers.setObjectField(rr, "_from", "unisound");
