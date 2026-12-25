@@ -42,7 +42,14 @@ public class Instant {
 
     static boolean enabled(Context act) {
         try {
-            return act != null && new File(act.getExternalFilesDir(null), MARKER).exists();
+            if (act == null) return false;
+            Config c = Config.load(act);
+            if (!c.enabled) return false;
+            String name = act instanceof Activity
+                    ? ((Activity) act).getClass().getName() : "";
+            if (name.endsWith("ReadRememberWordAct")) return c.readWord;
+            if (name.endsWith("ReadTextAct")) return c.readText;
+            return c.readWord || c.readText || c.recite;
         } catch (Throwable t) {
             return false;
         }
@@ -174,6 +181,7 @@ public class Instant {
 
     static void inject(Activity act, Object vm, List<?> words) throws Exception {
         ClassLoader cl = act.getClass().getClassLoader();
+        int localScore = Math.max(0, Math.min(100, Config.load(act).score));
         boolean textTask = "f.e.b0.d.s.e".equals(vm.getClass().getName());
         String fAllIndex = textTask ? "g0" : F_ALL_INDEX;
         String fCurrentIndex = textTask ? "f0" : F_CURRENT_INDEX;
@@ -210,7 +218,7 @@ public class Instant {
             Object word = words.get(i);
             XposedHelpers.setIntField(vm, fCurrentIndex, i);
             XposedHelpers.setObjectField(vm, fCurrentItem, word);
-            Object engineResult = buildEngineResult(act, cl, word, i);
+            Object engineResult = buildEngineResult(act, cl, word, i, localScore);
             lastEngineResult = engineResult;
             String text = str(word, "getText");
             String textForEngine = str(word, "getTextForEngine");
@@ -301,11 +309,11 @@ public class Instant {
         }
         long ms = (System.nanoTime() - sStartNanos) / 1000000L;
         MainHook.write("instant: DONE kind=" + (textTask ? "text" : "word") + " n=" + n
-                + " localScore=" + LOCAL_SCORE + " elapsedMs=" + ms);
+                + " localScore=" + localScore + " elapsedMs=" + ms);
     }
 
     /** 构造与真实 transformData 输出同类型的 EngineRecordResult；form=unisound，分数完全本地。 */
-    static Object buildEngineResult(Activity act, ClassLoader cl, Object word, int index) throws Exception {
+    static Object buildEngineResult(Activity act, ClassLoader cl, Object word, int index, int localScore) throws Exception {
         String text = str(word, "getText");
         Class<?> rrClass = Class.forName("com.ekwing.engine.RecordResult", false, cl);
         Object rr = XposedHelpers.newInstance(rrClass);
@@ -316,8 +324,8 @@ public class Instant {
         XposedHelpers.setIntField(rr, "end", 1200);
         XposedHelpers.setIntField(rr, "fluency", 100);
         XposedHelpers.setIntField(rr, "integrity", 100);
-        XposedHelpers.setIntField(rr, "pronunciation", LOCAL_SCORE);
-        XposedHelpers.setIntField(rr, "score", LOCAL_SCORE);
+        XposedHelpers.setIntField(rr, "pronunciation", localScore);
+        XposedHelpers.setIntField(rr, "score", localScore);
         XposedHelpers.setIntField(rr, "stress", 100);
         XposedHelpers.setIntField(rr, "tone", 100);
         XposedHelpers.setIntField(rr, "sense", 100);
@@ -332,7 +340,7 @@ public class Instant {
         XposedHelpers.setIntField(fragment, "start", 0);
         XposedHelpers.setIntField(fragment, "end", 1200);
         XposedHelpers.setObjectField(wr, "text", text);
-        XposedHelpers.setIntField(wr, "score", LOCAL_SCORE);
+        XposedHelpers.setIntField(wr, "score", localScore);
         XposedHelpers.setIntField(wr, "stressRef", 100);
         XposedHelpers.setIntField(wr, "toneRef", 100);
         XposedHelpers.setIntField(wr, "stress", 100);

@@ -31,7 +31,7 @@ import java.io.OutputStreamWriter;
  * 需要 AndroidManifest 里有一条 xposedsharedprefs 的 meta-data，
  * 被 hook 的 App 才能读到这份偏好。
  */
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends Activity implements AutoPanel.Callback {
 
     private static final String PKG = "com.ekwing.students";
     private static final String PREFS = "ekwingx";
@@ -43,8 +43,7 @@ public class SettingsActivity extends Activity {
     private static final String OFF_FILE =
             "/sdcard/Android/data/com.ekwing.students/files/ekwingx.off";
 
-    private Switch mSwitch;
-    private Switch mInstantSwitch;
+    private AutoPanel mAutoPanel;
     private TextView mStatus;
     private File mLog;
 
@@ -90,57 +89,10 @@ public class SettingsActivity extends Activity {
         hero.addView(mStatus);
         root.addView(hero, heroLp);
 
-        root.addView(Ui.section(this, "偏好设置"));
-        LinearLayout prefCard = Ui.card(this, Ui.SURFACE, 24f, 4);
-        prefCard.setElevation(dp(1));
-
-        mSwitch = new Switch(this);
-        mSwitch.setChecked(prefs().getBoolean(KEY_AUTO, true));
-        Ui.styleSwitch(mSwitch);
-        mSwitch.setContentDescription("自动作答");
-        prefCard.addView(settingRow("自动作答", "进入任务后自动完成已适配题型",
-                mSwitch));
-
-        View divider = new View(this);
-        divider.setBackgroundColor(Ui.OUTLINE_VARIANT);
-        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        divLp.setMargins(dp(18), 0, dp(18), 0);
-        prefCard.addView(divider, divLp);
-
-        mInstantSwitch = new Switch(this);
-        mInstantSwitch.setChecked(prefs().getBoolean(KEY_INSTANT, false));
-        Ui.styleSwitch(mInstantSwitch);
-        mInstantSwitch.setContentDescription("整套秒过");
-        prefCard.addView(settingRow("整套秒过", "客观题极速作答 · 朗读类本地 98 分\n支持读记 / 跟读 / 背诵",
-                mInstantSwitch));
-        root.addView(prefCard);
-
-        // Tonal warning callout
-        LinearLayout notice = Ui.card(this, Ui.TERTIARY_CONTAINER, 20f, 16);
-        LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        noticeLp.topMargin = dp(12);
-        TextView noticeTitle = Ui.text(this, "关于整套秒过", 13f, Ui.ON_TERTIARY_CONTAINER, true);
-        notice.addView(noticeTitle);
-        TextView noticeBody = Ui.text(this,
-                "开启后客观题直接按标准答案极速作答；读记词语、课文跟读、课文背诵直接写入本地 98 分，不调用真实评测 SDK，朗读分数不代表真实发音水平，提交是否被认可没有保证。默认关闭。",
-                12.5f, Ui.ON_TERTIARY_CONTAINER, false);
-        noticeBody.setLineSpacing(dp(3), 1f);
-        noticeBody.setPadding(0, dp(5), 0, 0);
-        notice.addView(noticeBody);
-        root.addView(notice, noticeLp);
-
-        mSwitch.setOnCheckedChangeListener((btn, checked) -> {
-            prefs().edit().putBoolean(KEY_AUTO, checked).apply();
-            applySwitch(checked);
-            refreshStatus();
-        });
-        mInstantSwitch.setOnCheckedChangeListener((btn, checked) -> {
-            prefs().edit().putBoolean(KEY_INSTANT, checked).apply();
-            applyInstant(checked);
-            refreshStatus();
-        });
+        root.addView(Ui.section(this, "自动作答"));
+        mAutoPanel = new AutoPanel(this, this, false);
+        root.addView(mAutoPanel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         root.addView(Ui.section(this, "快捷操作"));
         root.addView(button("打开翼课网", Ui.PRIMARY, Ui.ON_PRIMARY, false, v -> openApp()));
@@ -289,11 +241,21 @@ public class SettingsActivity extends Activity {
         String st = f.exists()
                 ? "运行日志  " + (f.length() / 1024) + " KB"
                 : "运行日志  暂无记录";
-        String auto = mSwitch.isChecked() ? "自动作答  已开启" : "自动作答  已关闭";
-        String instant = mInstantSwitch != null && mInstantSwitch.isChecked()
-                ? "整套秒过  已开启 · 本地 98 分"
-                : "整套秒过  未开启 · 真实评测优先";
-        mStatus.setText(auto + "\n" + instant + "\n" + st);
+        Config c = Config.load(this);
+        String auto = c.enabled ? "自动作答  已开启" : "自动作答  已关闭";
+        String obj = c.enabled && c.objective
+                ? "客观题  " + (c.objectiveMode == Config.MODE_INSTANT ? "整体秒做" : "模拟手动")
+                : "客观题  未启用";
+        int n = (c.readWord ? 1 : 0) + (c.readText ? 1 : 0) + (c.recite ? 1 : 0);
+        String read = c.enabled && n > 0
+                ? "朗读题  " + n + "/3 已启用 · " + c.score + " 分"
+                : "朗读题  未启用";
+        mStatus.setText(auto + "\n" + obj + "\n" + read + "\n" + st);
+    }
+
+    @Override
+    public void onConfigChanged() {
+        refreshStatus();
     }
 
     private void showLog() {

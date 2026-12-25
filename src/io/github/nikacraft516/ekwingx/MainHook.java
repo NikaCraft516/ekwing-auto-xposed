@@ -72,13 +72,27 @@ public class MainHook implements IXposedHookLoadPackage {
     /** 上一次弹过提示的朗读页，避免重复弹。 */
     static android.app.Activity sOralAct;
 
-    /** 秒过模式下，客观题仍用标准答案真实作答，只把等页面/等答案的轮询间隔压短。 */
-    static boolean instantFastObjective() {
-        try {
-            return sCtx != null && Instant.enabled(sCtx);
-        } catch (Throwable t) {
-            return false;
+    static Config config() {
+        if (sCtx == null) {
+            return new Config();
         }
+        return Config.load(sCtx);
+    }
+
+    static boolean objectiveActive() {
+        Config c = config();
+        return c.enabled && c.objective;
+    }
+
+    /** 客观题选用「整体秒做」时，才把等页面/等答案的轮询间隔压短。 */
+    static boolean instantFastObjective() {
+        Config c = config();
+        return c.enabled && c.objective && c.objectiveMode == Config.MODE_INSTANT;
+    }
+
+    static boolean h5FastStart() {
+        Config c = config();
+        return c.enabled && (c.recite || (c.objective && c.objectiveMode == Config.MODE_INSTANT));
     }
 
     @Override
@@ -284,24 +298,40 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         android.app.Activity act = (android.app.Activity) o;
         String cn = act.getClass().getName();
-        // 原生朗读页：读记词语支持真实评测 + 秒过；课文跟读目前支持秒过，其余保持提示。
+        // 原生朗读题只保留「整体秒做」；是否处理由自动作答选项里对应题型决定。
         if (cn.startsWith("com.ekwing.study.oral.")) {
+            Config ac = Config.load(act);
             if ("com.ekwing.study.oral.ReadRememberWordAct".equals(cn)) {
+                boolean on = ac.enabled && ac.readWord;
                 if (act != sOralAct) {
-                    write("朗读页 " + cn + " → 示范音直供评测 SDK");
+                    write("朗读页 " + cn + " → 整体秒做=" + on);
                 }
                 sOralAct = act;
-                Oral.onResume(act);
-            } else if ("com.ekwing.study.oral.ReadTextAct".equals(cn) && Instant.enabled(act)) {
+                if (on) {
+                    Oral.onResume(act);
+                }
+            } else if ("com.ekwing.study.oral.ReadTextAct".equals(cn)) {
+                boolean on = ac.enabled && ac.readText;
                 if (act != sOralAct) {
-                    write("朗读页 " + cn + " → 整套秒过");
+                    write("朗读页 " + cn + " → 整体秒做=" + on);
                 }
                 sOralAct = act;
-                Oral.onResume(act);
+                if (on) {
+                    Oral.onResume(act);
+                }
             } else if (act != sOralAct) {
                 sOralAct = act;
-                write("朗读页 " + cn + " → 暂未适配，提示用户自己完成");
-                toast("这是朗读/口语题，目前只适配了读记词语（真实评测/秒过）和课文跟读（秒过），需要你自己完成");
+                write("朗读页 " + cn + " → 暂未适配");
+                toast("这是朗读/口语题，目前只适配了读记词语、课文跟读的整体秒做，需要你自己完成");
+            }
+            return;
+        }
+        if ("com.ekwing.study.core.exam.ExamAct".equals(cn)) {
+            // 真机探查结论：ExamAct 是旧版 Avalon + RequireJS H5，没有 #app.__vue__，
+            // 与作业客观题/课文背诵的 Vue 组件树不同，不能直接复用旧探针。
+            if (act != sLastAct) {
+                sLastAct = act;
+                write("听说套题 ExamAct：旧版 Avalon H5，与作业 Vue H5 不同，暂未自动作答");
             }
             return;
         }
@@ -327,7 +357,7 @@ public class MainHook implements IXposedHookLoadPackage {
         write("webview found in " + cn);
         final int probeGen = ++sProbeGen;
         new android.os.Handler(android.os.Looper.getMainLooper())
-                .postDelayed(new Probe(wv, probeGen), instantFastObjective() ? 160L : 3000L);
+                .postDelayed(new Probe(wv, probeGen), h5FastStart() ? 160L : 3000L);
     }
 
     /** 延迟 3 秒等 H5 渲染完，再跑探针。 */
@@ -375,7 +405,8 @@ public class MainHook implements IXposedHookLoadPackage {
                 if (s != null && s.contains("INSTANT_RECITE_CALLED")) {
                     sLastSubmit = System.currentTimeMillis();
                     sTries = 0;
-                    write("instant: 课文背诵本地98分答案已交给 H5 doSub（真实提交 hwdoitembtk）");
+                    write("instant: 课文背诵本地设定分答案已交给 H5 doSub（真实提交 hwdoitembtk） score="
+                            + config().score);
                 } else if (s != null && s.contains("NOT_RECITE")) {
                     // 普通客观题页面：回到原本的 Vue 作答探针。
                     probeObjective(sWv, gen);
@@ -431,10 +462,6 @@ public class MainHook implements IXposedHookLoadPackage {
             return;
         }
         sWv = wv;
-        if (!autoEnabled()) {
-            write("probe: 总开关已关闭，跳过");
-            return;
-        }
         if (sEvalMode()) {
             runEval(wv);
             return;
@@ -443,17 +470,25 @@ public class MainHook implements IXposedHookLoadPackage {
             dumpState(wv);
             return;
         }
+        Config c = config();
+        if (!c.enabled) {
+            write("probe: 自动作答总开关已关闭，跳过");
+            return;
+        }
         if (sUnsupported) {
-            submitDictation(wv);
+            if (c.objective) submitDictation(wv);
             return;
         }
-        if (instantFastObjective()) {
-            // 秒过模式先看页面是不是 H5「课文背诵」(Vue 组件 essayRecite)；
-            // 是则直接写本地 98 分答案并调它自己的 doSub；不是则回调里继续普通客观题探针。
-            wv.evaluateJavascript(buildReciteFastJs(), new JsCallback("recite", probeGen));
+        if (c.recite) {
+            // 朗读题只保留整体秒做：先看页面是不是 H5「课文背诵」。
+            wv.evaluateJavascript(buildReciteFastJs(c.score), new JsCallback("recite", probeGen));
             return;
         }
-        probeObjective(wv, probeGen);
+        if (c.objective) {
+            probeObjective(wv, probeGen);
+        } else {
+            write("probe: 当前题型未启用自动作答，跳过");
+        }
     }
 
     /** 秒过开启时，普通客观题仍走这里：正确答案 + 极速轮询。 */
@@ -462,22 +497,7 @@ public class MainHook implements IXposedHookLoadPackage {
             return;
         }
         sWv = wv;
-        if (!autoEnabled()) {
-            write("probe: 总开关已关闭，跳过");
-            return;
-        }
-        // 调试通道：App 外部目录下有 ekwingx.eval.js 就执行它并记日志，便于
-        // 在真机页面上直接探查 Vue 组件结构（不用改代码重装）。
-        if (sEvalMode()) {
-            runEval(wv);
-            return;
-        }
-        if (sDumpMode()) {
-            dumpState(wv);
-            return;
-        }
-        if (sUnsupported) {
-            submitDictation(wv);
+        if (!objectiveActive()) {
             return;
         }
         if (sAnswers == null || sAnswers.length == 0) {
@@ -582,10 +602,11 @@ public class MainHook implements IXposedHookLoadPackage {
 
     /**
      * H5 课文背诵（Vue essayRecite）秒做脚本。只填该组件自己的录答数据模型：
-     * ansArr 28 句，每句 score/pronunciation/integrity/fluency=98，再调它原有的 doSub()
+     * ansArr 28 句，每句 score/pronunciation/integrity/fluency=设定分数，再调它原有的 doSub()
      * 发送 hwdoitembtk。网络请求/路由/成绩页仍由 H5 自己处理，不调用录音和评测 SDK。
      */
-    static String buildReciteFastJs() {
+    static String buildReciteFastJs(int localScore) {
+        int score = Math.max(0, Math.min(100, localScore));
         return "(function(){try{"
                 + "var root=document.querySelector('#app'),vm=root&&root.__vue__;"
                 + "if(!vm)return 'EARLY';var c=null;"
@@ -597,8 +618,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 + "it.id=core.id||s.id;"
                 + "it.answer=core.answer_real_text||core.answer||core.realTxt||s.realTxt||s.text||'';"
                 + "it.audio='';it._from='unisound';it.recordId='instant_'+i;it.record_duration=core.duration||1000;"
-                + "it.score='98';it.pronunciation=98;it.integrity=98;it.fluency=98;arr.push(it);}"
-                + "c.$set(c,'ansArr',arr);var scores=[];for(var j=0;j<arr.length;j++)scores.push(98);"
+                + "it.score='" + score + "';it.pronunciation=" + score
+                + ";it.integrity=" + score + ";it.fluency=" + score + ";arr.push(it);}"
+                + "c.$set(c,'ansArr',arr);var scores=[];for(var j=0;j<arr.length;j++)scores.push(" + score + ");"
                 + "c.$set(c,'itemScoreData',scores);"
                 + "c.canSubFlag=true;c.isSubmitting=false;c.subPopFlag=false;c.recording=false;"
                 + "try{c.doSub()}catch(e){return 'ERR '+e}"
@@ -903,31 +925,9 @@ public class MainHook implements IXposedHookLoadPackage {
      */
     static class ModuleDialog {
         static void show(final android.app.Activity act) {
-            final android.content.SharedPreferences sp =
-                    act.getSharedPreferences("ekwingx", 0);
             MaterialSheet sheet = new MaterialSheet(act, "ekwingX", "自动化设置 · 仅限本人账号", "MODULE");
-
-            final android.widget.Switch sw = new android.widget.Switch(act);
-            sw.setChecked(sp.getBoolean("auto", true));
-            Ui.styleSwitch(sw);
-            sw.setContentDescription("自动作答");
-
-            final android.widget.Switch swInstant = new android.widget.Switch(act);
-            swInstant.setChecked(Instant.enabled(act));
-            Ui.styleSwitch(swInstant);
-            swInstant.setContentDescription("整套秒过");
-            swInstant.setOnCheckedChangeListener(new InstantToggleListener(sp, act));
-
-            LinearLayout prefCard = Ui.card(act, Ui.SURFACE_LOW, 24f, 4);
-            prefCard.addView(settingRow(act, "自动作答", "进入任务后自动完成已适配题型", sw));
-            View divider = new View(act);
-            divider.setBackgroundColor(Ui.OUTLINE_VARIANT);
-            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(act, 1));
-            divLp.setMargins(Ui.dp(act, 16), 0, Ui.dp(act, 16), 0);
-            prefCard.addView(divider, divLp);
-            prefCard.addView(settingRow(act, "整套秒过", "客观题极速真实作答 · 朗读类本地 98 分\n读记词语 / 课文跟读 / 课文背诵", swInstant));
-            sheet.body.addView(prefCard, new LinearLayout.LayoutParams(
+            final AutoPanel panel = new AutoPanel(act, null, false);
+            sheet.body.addView(panel, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
             final android.widget.TextView tip = new android.widget.TextView(act);
@@ -946,8 +946,6 @@ public class MainHook implements IXposedHookLoadPackage {
             noteLp.topMargin = Ui.dp(act, 12);
             sheet.body.addView(note, noteLp);
 
-            sw.setOnCheckedChangeListener(new ToggleListener(sp, tip, act));
-
             final android.widget.Button aboutBtn = new android.widget.Button(act);
             aboutBtn.setText("关于与检查更新");
             Ui.styleButton(aboutBtn, Ui.SECONDARY_CONTAINER, Ui.ON_SECONDARY_CONTAINER, false);
@@ -959,7 +957,7 @@ public class MainHook implements IXposedHookLoadPackage {
 
             About.autoCheck(act);
             sheet.setNeutral("清空日志", new ClearLog(act));
-            sheet.setPositive("完成", null);
+            sheet.setPositive("完成", new CommitScore(panel));
             sheet.show();
         }
 
@@ -984,10 +982,22 @@ public class MainHook implements IXposedHookLoadPackage {
         }
 
         static void updateTip(android.widget.TextView tip, android.app.Activity act) {
-            tip.setText("自动作答默认开启；关闭后进入任务不会自动作答。\n"
-                    + "整套秒过默认关闭：开启后客观题跳过等待、按标准答案极速真实作答；"
-                    + "读记词语、课文跟读、课文背诵只在本机写入 98 分，不调用真实评测 SDK，不代表真实发音水平。\n"
-                    + "真实评测目前支持：读记词语。");
+            tip.setText("点「自动作答选项」展开，可按题型启用或关闭。\n"
+                    + "客观题可选「模拟手动」或「整体秒做」；朗读题只有整体秒做，分数可在 0–100 设置。\n"
+                    + "秒做分数只在本机写入，不调用真实评测 SDK，不代表真实发音水平，提交是否被认可没有保证。");
+        }
+    }
+
+    static class CommitScore implements android.view.View.OnClickListener {
+        final AutoPanel panel;
+
+        CommitScore(AutoPanel panel) {
+            this.panel = panel;
+        }
+
+        @Override
+        public void onClick(android.view.View v) {
+            panel.commitScore();
         }
     }
 

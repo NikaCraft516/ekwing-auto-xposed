@@ -68,7 +68,10 @@ public class MaterialSheet extends Dialog {
 
         body = Ui.column(act);
         body.setPadding(0, Ui.dp(act, 10), 0, 0);
-        ScrollView scroll = new ScrollView(act);
+        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
+        // 展开自动作答选项后内容会很高；限制滚动区高度，保证标题和底部「完成」始终可见。
+        int screenH = act.getResources().getDisplayMetrics().heightPixels;
+        scroll.setMaxHeight(Math.max(Ui.dp(act, 280), screenH - Ui.dp(act, 390)));
         scroll.setFillViewport(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setVerticalScrollBarEnabled(false);
@@ -156,6 +159,27 @@ public class MaterialSheet extends Dialog {
             sheet.dismiss();
             if (after != null) {
                 after.onClick(v);
+            }
+        }
+    }
+
+    static class MaxHeightScrollView extends ScrollView {
+        int maxHeight;
+
+        MaxHeightScrollView(Activity act) {
+            super(act);
+        }
+
+        void setMaxHeight(int value) {
+            maxHeight = value;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int bounded = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            super.onMeasure(widthMeasureSpec, bounded);
+            if (getMeasuredHeight() > maxHeight) {
+                setMeasuredDimension(getMeasuredWidth(), maxHeight);
             }
         }
     }
