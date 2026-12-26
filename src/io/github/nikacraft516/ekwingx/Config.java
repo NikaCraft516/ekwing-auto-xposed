@@ -30,6 +30,10 @@ public class Config {
     /** 为后续听说套题留的字段；旧版 Avalon H5 尚未接入。 */
     boolean exam = false;
     int score = DEFAULT_SCORE;
+    /** 默认开启：拦截翼课「发现新版本」升级弹窗。 */
+    boolean blockUpdate = true;
+    /** 首次欢迎弹窗是否已经展示过。 */
+    boolean welcomeSeen = false;
 
     static Config defaults(Context ctx) {
         Config c = new Config();
@@ -155,6 +159,8 @@ public class Config {
                 + "target_sentence=" + (c.readTarget ? "1" : "0") + "\n"
                 + "oral_reply=" + (c.oralReply ? "1" : "0") + "\n"
                 + "exam=" + (c.exam ? "1" : "0") + "\n"
+                + "block_update=" + (c.blockUpdate ? "1" : "0") + "\n"
+                + "welcome_seen=" + (c.welcomeSeen ? "1" : "0") + "\n"
                 + "score=" + c.score + "\n";
     }
 
@@ -179,6 +185,8 @@ public class Config {
             else if ("target_sentence".equals(k)) { c.readTarget = b; seenTarget = true; }
             else if ("oral_reply".equals(k)) { c.oralReply = b; seenReply = true; }
             else if ("exam".equals(k)) c.exam = b;
+            else if ("block_update".equals(k)) c.blockUpdate = b;
+            else if ("welcome_seen".equals(k)) c.welcomeSeen = b;
             else if ("score".equals(k)) {
                 try {
                     c.score = Math.max(0, Math.min(100, Integer.parseInt(v)));

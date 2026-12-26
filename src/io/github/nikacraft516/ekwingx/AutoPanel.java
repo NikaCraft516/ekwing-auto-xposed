@@ -44,6 +44,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
     Switch swRecite;
     Switch swReadTarget;
     Switch swOralReply;
+    Switch swBlockUpdate;
     RadioButton rbManual;
     RadioButton rbInstant;
     EditText etScore;
@@ -145,6 +146,13 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         note.setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14), Ui.dp(act, 10));
         details.addView(note, Ui.lpMargins(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 0, 10, 0, 0, act));
+
+        details.addView(Ui.section(act, "其他"));
+        LinearLayout otherCard = Ui.card(act, Ui.SURFACE_LOW, 22f, 4);
+        swBlockUpdate = makeSwitch("屏蔽更新弹窗");
+        otherCard.addView(makeRow("屏蔽更新弹窗", "默认开启 · 拦截「发现新版本 / 立即升级」提示", swBlockUpdate));
+        details.addView(otherCard, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     Switch makeSwitch(String description) {
@@ -243,6 +251,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swRecite.setChecked(cfg.recite);
         swReadTarget.setChecked(cfg.readTarget);
         swOralReply.setChecked(cfg.oralReply);
+        swBlockUpdate.setChecked(cfg.blockUpdate);
         rbManual.setChecked(cfg.objectiveMode != Config.MODE_INSTANT);
         rbInstant.setChecked(cfg.objectiveMode == Config.MODE_INSTANT);
         String scoreText = String.valueOf(cfg.score);
@@ -255,6 +264,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swRecite.setAlpha(cfg.recite ? 1f : 0.55f);
         swReadTarget.setAlpha(cfg.readTarget ? 1f : 0.55f);
         swOralReply.setAlpha(cfg.oralReply ? 1f : 0.55f);
+        swBlockUpdate.setAlpha(cfg.blockUpdate ? 1f : 0.55f);
         rbManual.setEnabled(cfg.objective);
         rbInstant.setEnabled(cfg.objective);
         loading = false;
@@ -301,6 +311,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         else if (buttonView == swRecite) cfg.recite = isChecked;
         else if (buttonView == swReadTarget) cfg.readTarget = isChecked;
         else if (buttonView == swOralReply) cfg.oralReply = isChecked;
+        else if (buttonView == swBlockUpdate) cfg.blockUpdate = isChecked;
         else return;
         changed();
     }

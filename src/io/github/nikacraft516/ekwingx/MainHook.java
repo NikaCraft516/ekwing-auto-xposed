@@ -109,6 +109,34 @@ public class MainHook implements IXposedHookLoadPackage {
         hookSettings(lp);
         hookUnisound(lp);
         hookInstant(lp);
+        hookUpdate(lp);
+    }
+
+    /** 屏蔽更新提示：Config.blockUpdate 默认 true；关闭后完全走翼课原来的升级流程。 */
+    static void hookUpdate(LoadPackageParam lp) {
+        try {
+            Class<?> dialog = XposedHelpers.findClass(
+                    "com.ekwing.update.dialog.UpdateDialog", lp.classLoader);
+            XposedBridge.hookAllMethods(dialog, "show", new UpdateDialogShowHook());
+            write("update dialog hook installed");
+        } catch (Throwable t) {
+            write("update dialog hook FAILED: " + t);
+        }
+    }
+
+    static class UpdateDialogShowHook extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            try {
+                Config c = config();
+                if (c.blockUpdate) {
+                    param.setResult(null);
+                    write("update: 已拦截「发现新版本」弹窗（可在自动作答选项 → 其他里关闭）");
+                }
+            } catch (Throwable t) {
+                write("update: block hook error " + t);
+            }
+        }
     }
 
     /** 可选「整套秒过」：读取题面数据、写入本地结果并完成；仅在 ekwingx.instant 标志存在时启用。 */
@@ -327,6 +355,9 @@ public class MainHook implements IXposedHookLoadPackage {
         }
         android.app.Activity act = (android.app.Activity) o;
         String cn = act.getClass().getName();
+        if ("com.ekwing.students.activity.MainActivity".equals(cn)) {
+            Welcome.onMainResume(act);
+        }
         // 原生朗读题只保留「整体秒做」；是否处理由自动作答选项里对应题型决定。
         if (cn.startsWith("com.ekwing.study.oral.")) {
             Config ac = Config.load(act);
