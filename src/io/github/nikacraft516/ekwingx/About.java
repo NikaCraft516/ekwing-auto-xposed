@@ -33,7 +33,7 @@ public class About {
 
     /** 发布时和 AndroidManifest 的 versionName / versionCode 保持同步。 */
     public static final String VERSION = "2.0";
-    public static final int VERSION_CODE = 25;
+    public static final int VERSION_CODE = 26;
 
     public static final String AUTHOR = "NikaCraft516";
     public static final String LICENSE = "GPL-3.0";

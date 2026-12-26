@@ -45,6 +45,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
     Switch swReadTarget;
     Switch swOralReply;
     Switch swBlockUpdate;
+    Switch swExam;
     RadioButton rbManual;
     RadioButton rbInstant;
     EditText etScore;
@@ -146,6 +147,14 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         note.setPadding(Ui.dp(act, 14), Ui.dp(act, 10), Ui.dp(act, 14), Ui.dp(act, 10));
         details.addView(note, Ui.lpMargins(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 0, 10, 0, 0, act));
+
+        details.addView(Ui.section(act, "听说套题"));
+        LinearLayout examCard = Ui.card(act, Ui.SURFACE_LOW, 22f, 4);
+        swExam = makeSwitch("听说套题整体秒做");
+        examCard.addView(makeRow("听说套题 · 整体秒做", "旧版 Avalon H5 · 七部分本地录答并自动交卷，使用上方朗读分数",
+                swExam));
+        details.addView(examCard, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         details.addView(Ui.section(act, "其他"));
         LinearLayout otherCard = Ui.card(act, Ui.SURFACE_LOW, 22f, 4);
@@ -252,6 +261,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swReadTarget.setChecked(cfg.readTarget);
         swOralReply.setChecked(cfg.oralReply);
         swBlockUpdate.setChecked(cfg.blockUpdate);
+        swExam.setChecked(cfg.exam);
         rbManual.setChecked(cfg.objectiveMode != Config.MODE_INSTANT);
         rbInstant.setChecked(cfg.objectiveMode == Config.MODE_INSTANT);
         String scoreText = String.valueOf(cfg.score);
@@ -265,6 +275,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         swReadTarget.setAlpha(cfg.readTarget ? 1f : 0.55f);
         swOralReply.setAlpha(cfg.oralReply ? 1f : 0.55f);
         swBlockUpdate.setAlpha(cfg.blockUpdate ? 1f : 0.55f);
+        swExam.setAlpha(cfg.exam ? 1f : 0.55f);
         rbManual.setEnabled(cfg.objective);
         rbInstant.setEnabled(cfg.objective);
         loading = false;
@@ -277,7 +288,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
                     : "客观题关闭";
             int n = readingCount();
             String read = n == 0 ? "朗读题关闭" : "朗读 " + n + "/5 · " + cfg.score + " 分";
-            summary.setText(obj + " · " + read);
+            summary.setText(obj + " · " + read + (cfg.exam ? " · 听说秒做" : ""));
         }
     }
 
@@ -312,6 +323,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
         else if (buttonView == swReadTarget) cfg.readTarget = isChecked;
         else if (buttonView == swOralReply) cfg.oralReply = isChecked;
         else if (buttonView == swBlockUpdate) cfg.blockUpdate = isChecked;
+        else if (buttonView == swExam) cfg.exam = isChecked;
         else return;
         changed();
     }
@@ -365,7 +377,7 @@ public class AutoPanel extends LinearLayout implements View.OnClickListener,
                     : "客观题关闭";
             int n = readingCount();
             String read = n == 0 ? "朗读题关闭" : "朗读 " + n + "/5 · " + cfg.score + " 分";
-            summary.setText(obj + " · " + read);
+            summary.setText(obj + " · " + read + (cfg.exam ? " · 听说秒做" : ""));
         }
     }
 

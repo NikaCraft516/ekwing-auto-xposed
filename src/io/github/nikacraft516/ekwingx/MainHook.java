@@ -316,6 +316,7 @@ public class MainHook implements IXposedHookLoadPackage {
         if (o instanceof android.app.Activity) {
             Instant.onPause((android.app.Activity) o);
             Oral.onPause((android.app.Activity) o);
+            ExamInstant.onPause((android.app.Activity) o);
         }
     }
 
@@ -412,6 +413,19 @@ public class MainHook implements IXposedHookLoadPackage {
             if (act != sLastAct) {
                 sLastAct = act;
                 write("听说套题 ExamAct：旧版 Avalon H5，与作业 Vue H5 不同，暂未自动作答");
+            }
+            if (sEvalMode()) {
+                android.webkit.WebView ewv = findWebView(act.getWindow().getDecorView());
+                if (ewv != null) {
+                    final int eg = ++sProbeGen;
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(new Probe(ewv, eg), 1200L);
+                }
+            } else {
+                Config ec = Config.load(act);
+                if (ec.enabled && ec.exam) {
+                    ExamInstant.onResume(act);
+                }
             }
             return;
         }
