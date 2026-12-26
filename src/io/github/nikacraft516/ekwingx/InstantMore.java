@@ -38,6 +38,10 @@ public class InstantMore {
         start(act, new TrySceneDialogue(act));
     }
 
+    static void onParagraph(Activity act) {
+        start(act, new TryParagraph(act));
+    }
+
     static void start(Activity act, Runnable r) {
         if (sSubmitted.containsKey(act)) return;
         sHandler.postDelayed(r, 80L);
@@ -272,6 +276,69 @@ public class InstantMore {
         Object answers = XposedHelpers.callMethod(act, "j0", ua);
         MainHook.write("instant-more scene dialogue: request entities ready → l0 hwdoitem(112)");
         XposedHelpers.callMethod(act, "l0", ua, answers);
+    }
+
+    static class TryParagraph implements Runnable {
+        final Activity act;
+
+        TryParagraph(Activity act) {
+            this.act = act;
+        }
+
+        @Override
+        public void run() {
+            if (sSubmitted.containsKey(act)) return;
+            try {
+                Config c = Config.load(act);
+                if (!c.enabled || !c.oralOther) return;
+                List<?> list = findListField(act, "ParagraphSentenceBean");
+                if (list == null || list.isEmpty()) {
+                    retry(act, this);
+                    return;
+                }
+                ensureDuration(act);
+                injectParagraph(act, list);
+            } catch (Throwable t) {
+                MainHook.write("instant-more paragraph warning " + t + "\n"
+                        + android.util.Log.getStackTraceString(t));
+            }
+        }
+    }
+
+    /** 段落朗读：ParagraphSentenceBean 列表 → 通用 UserAnswer → 原 clickSubmit（106）。 */
+    static void injectParagraph(Activity act, List<?> sentences) throws Exception {
+        ClassLoader cl = act.getClass().getClassLoader();
+        int score = Math.max(0, Math.min(100, Config.load(act).score));
+        Class<?> engClass = Class.forName("com.ekwing.worklib.model.EngineRecordResult", false, cl);
+        Class<?> itemClass = Class.forName("com.ekwing.worklib.model.UserAnswerItem", false, cl);
+        Class<?> uaClass = Class.forName("com.ekwing.worklib.model.UserAnswer", false, cl);
+        ArrayList<Object> items = new ArrayList<Object>();
+        int idx = 0;
+        long started = System.nanoTime();
+        for (Object s : sentences) {
+            if (s == null) continue;
+            String text = String.valueOf(call(s, "getText"));
+            String real = String.valueOf(call(s, "getReal_txt"));
+            String id = String.valueOf(call(s, "getId"));
+            Object er = Instant.buildEngineResultForText(act, cl, text, idx, score);
+            Object item = itemClass.getConstructor(
+                    engClass, String.class, String.class, String.class,
+                    String.class, String.class, int.class, int.class, int.class)
+                    .newInstance(er, text, real, "", id, "",
+                            Integer.valueOf(integer(call(s, "getP_start"))),
+                            Integer.valueOf(integer(call(s, "getP_duration"))),
+                            Integer.valueOf(integer(call(s, "getP_record_duration"))));
+            items.add(item);
+            idx++;
+        }
+        Object ua = uaClass.getConstructor(String.class, int.class, List.class)
+                .newInstance("段落朗读", Integer.valueOf(durationOf(act)), items);
+        setFieldOfType(act, "com.ekwing.worklib.model.UserAnswer", ua);
+        sSubmitted.put(act, Boolean.TRUE);
+        long ms = (System.nanoTime() - started) / 1000000L;
+        MainHook.write("instant-more paragraph: DONE sentences=" + idx + " localScore=" + score
+                + " elapsedMs=" + ms + " → clickSubmit(106)");
+        XposedHelpers.callMethod(act, "clickSubmit");
     }
 
     static void debugReady(Activity act) {
