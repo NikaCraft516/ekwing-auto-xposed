@@ -50,6 +50,10 @@ public class InstantMore {
         start(act, new TryRequestOrExample(act));
     }
 
+    static void onFindTarget(Activity act) {
+        start(act, new TryFindTarget(act));
+    }
+
     static void start(Activity act, Runnable r) {
         if (sSubmitted.containsKey(act)) return;
         sHandler.postDelayed(r, 80L);
@@ -477,6 +481,88 @@ public class InstantMore {
                 + " elapsedMs=" + ms);
         Object answers = XposedHelpers.callMethod(act, "j0", ua);
         MainHook.write("instant-more request/example: request entities ready → l0 hwdoitem(109)");
+        XposedHelpers.callMethod(act, "l0", ua, answers);
+    }
+
+    static class TryFindTarget implements Runnable {
+        final Activity act;
+
+        TryFindTarget(Activity act) {
+            this.act = act;
+        }
+
+        @Override
+        public void run() {
+            if (sSubmitted.containsKey(act)) return;
+            try {
+                Config c = Config.load(act);
+                if (!c.enabled || !c.oralOther) return;
+                Object raw = XposedHelpers.getObjectField(act, "a0");
+                if (raw == null || !raw.getClass().getName().endsWith("HwFindListBean")) {
+                    retry(act, this);
+                    return;
+                }
+                List<?> groups = (List<?>) call(raw, "getList");
+                if (groups == null || groups.isEmpty()) {
+                    retry(act, this);
+                    return;
+                }
+                ensureDuration(act);
+                injectFindTarget(act, groups);
+            } catch (Throwable t) {
+                MainHook.write("instant-more find target warning " + t + "\n"
+                        + android.util.Log.getStackTraceString(t));
+                retry(act, this);
+            }
+        }
+    }
+
+    /** 找读目标语：rawData.list[].avilable_text[] 全部文本是顺序录答；i0(UA) 生成结果后 l0(UA,result)，where=103。 */
+    static void injectFindTarget(Activity act, List<?> groups) throws Exception {
+        ClassLoader cl = act.getClass().getClassLoader();
+        int score = Math.max(0, Math.min(100, Config.load(act).score));
+        Class<?> engClass = Class.forName("com.ekwing.worklib.model.EngineRecordResult", false, cl);
+        Class<?> itemClass = Class.forName("com.ekwing.worklib.model.UserAnswerItem", false, cl);
+        Class<?> uaClass = Class.forName("com.ekwing.worklib.model.UserAnswer", false, cl);
+        ArrayList<Object> items = new ArrayList<Object>();
+        int idx = 0, groupCount = 0;
+        long started = System.nanoTime();
+        for (Object group : groups) {
+            if (group == null) continue;
+            groupCount++;
+            List<?> texts = (List<?>) call(group, "getAvilable_text");
+            if (texts == null) continue;
+            for (Object s : texts) {
+                if (s == null) continue;
+                String text = String.valueOf(call(s, "getText"));
+                String real = String.valueOf(call(s, "getReal_text"));
+                String id = String.valueOf(call(s, "getId"));
+                String audio = String.valueOf(call(s, "getAudio"));
+                Object er = Instant.buildEngineResultForText(act, cl, text, idx, score);
+                Object item = itemClass.getConstructor(
+                        engClass, String.class, String.class, String.class,
+                        String.class, String.class, int.class, int.class, int.class)
+                        .newInstance(er, text, real, "", id, audio,
+                                Integer.valueOf(integer(call(s, "getStart"))),
+                                Integer.valueOf(integer(call(s, "getDuration"))),
+                                Integer.valueOf(integer(call(s, "getRecord_duration"))));
+                items.add(item);
+                idx++;
+            }
+        }
+        if (idx == 0) {
+            MainHook.write("instant-more find target: no available texts yet");
+            return;
+        }
+        Object ua = uaClass.getConstructor(String.class, int.class, List.class)
+                .newInstance("找读目标语", Integer.valueOf(durationOf(act)), items);
+        setFieldOfType(act, "com.ekwing.worklib.model.UserAnswer", ua);
+        sSubmitted.put(act, Boolean.TRUE);
+        long ms = (System.nanoTime() - started) / 1000000L;
+        MainHook.write("instant-more find target: DONE groups=" + groupCount + " answers=" + idx
+                + " localScore=" + score + " elapsedMs=" + ms);
+        Object answers = XposedHelpers.callMethod(act, "i0", ua);
+        MainHook.write("instant-more find target: request entities ready → l0 hwdoitem(103)");
         XposedHelpers.callMethod(act, "l0", ua, answers);
     }
 
