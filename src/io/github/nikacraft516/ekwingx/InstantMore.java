@@ -46,6 +46,10 @@ public class InstantMore {
         start(act, new TryReadSentenceTwo(act));
     }
 
+    static void onRequestOrExample(Activity act) {
+        start(act, new TryRequestOrExample(act));
+    }
+
     static void start(Activity act, Runnable r) {
         if (sSubmitted.containsKey(act)) return;
         sHandler.postDelayed(r, 80L);
@@ -408,6 +412,71 @@ public class InstantMore {
                 + " elapsedMs=" + ms);
         Object answers = XposedHelpers.callMethod(act, "j0", ua);
         MainHook.write("instant-more sentence two: request entities ready → l0 hwdoitem(110)");
+        XposedHelpers.callMethod(act, "l0", ua, answers);
+    }
+
+    static class TryRequestOrExample implements Runnable {
+        final Activity act;
+
+        TryRequestOrExample(Activity act) {
+            this.act = act;
+        }
+
+        @Override
+        public void run() {
+            if (sSubmitted.containsKey(act)) return;
+            try {
+                Config c = Config.load(act);
+                if (!c.enabled || !c.oralOther) return;
+                List<?> list = findListField(act, "HwSpeakQuestonBean");
+                if (list == null || list.isEmpty()) {
+                    retry(act, this);
+                    return;
+                }
+                ensureDuration(act);
+                injectRequestOrExample(act, list);
+            } catch (Throwable t) {
+                MainHook.write("instant-more request/example warning " + t + "\n"
+                        + android.util.Log.getStackTraceString(t));
+            }
+        }
+    }
+
+    /** 请求或示例（朗读/口语）：speakQuestList 是 HwSpeakQuestonBean 列表；原 j0→l0，where=109。 */
+    static void injectRequestOrExample(Activity act, List<?> questions) throws Exception {
+        ClassLoader cl = act.getClass().getClassLoader();
+        int score = Math.max(0, Math.min(100, Config.load(act).score));
+        Class<?> engClass = Class.forName("com.ekwing.worklib.model.EngineRecordResult", false, cl);
+        Class<?> itemClass = Class.forName("com.ekwing.worklib.model.UserAnswerItem", false, cl);
+        Class<?> uaClass = Class.forName("com.ekwing.worklib.model.UserAnswer", false, cl);
+        ArrayList<Object> items = new ArrayList<Object>();
+        int idx = 0;
+        long started = System.nanoTime();
+        for (Object q : questions) {
+            if (q == null) continue;
+            String text = String.valueOf(call(q, "getAnswer"));
+            String real = String.valueOf(call(q, "getReal_txt"));
+            String id = String.valueOf(call(q, "getId"));
+            Object er = Instant.buildEngineResultForText(act, cl, text, idx, score);
+            Object item = itemClass.getConstructor(
+                    engClass, String.class, String.class, String.class,
+                    String.class, String.class, int.class, int.class, int.class)
+                    .newInstance(er, text, real, "", id, "",
+                            Integer.valueOf(integer(call(q, "getStart"))),
+                            Integer.valueOf(integer(call(q, "getDuration"))),
+                            Integer.valueOf(integer(call(q, "getRecord_duration"))));
+            items.add(item);
+            idx++;
+        }
+        Object ua = uaClass.getConstructor(String.class, int.class, List.class)
+                .newInstance("请求或示例", Integer.valueOf(durationOf(act)), items);
+        setFieldOfType(act, "com.ekwing.worklib.model.UserAnswer", ua);
+        sSubmitted.put(act, Boolean.TRUE);
+        long ms = (System.nanoTime() - started) / 1000000L;
+        MainHook.write("instant-more request/example: DONE questions=" + idx + " localScore=" + score
+                + " elapsedMs=" + ms);
+        Object answers = XposedHelpers.callMethod(act, "j0", ua);
+        MainHook.write("instant-more request/example: request entities ready → l0 hwdoitem(109)");
         XposedHelpers.callMethod(act, "l0", ua, answers);
     }
 
