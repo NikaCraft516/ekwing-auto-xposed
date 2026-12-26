@@ -29,6 +29,11 @@ public class InstantMore {
         start(act, new TryOralReply(act));
     }
 
+    /** 对话跟读：sentenceLists 是 CommonHwEntity 列表，提交模型是通用 UserAnswer。 */
+    static void onDialogue(Activity act) {
+        start(act, new TryDialogue(act));
+    }
+
     static void start(Activity act, Runnable r) {
         if (sSubmitted.containsKey(act)) return;
         sHandler.postDelayed(r, 80L);
@@ -95,6 +100,107 @@ public class InstantMore {
         } catch (Throwable t) {
             MainHook.write("instant-more: duration init warning " + t);
         }
+    }
+
+    /** 运行期字段名被混淆，按“列表首项类型”定位所需数据列表。 */
+    static List<?> findListField(Activity act, String elementTypeSuffix) throws Exception {
+        Class<?> c = act.getClass();
+        while (c != null && c != Object.class) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (!List.class.isAssignableFrom(f.getType())) continue;
+                f.setAccessible(true);
+                Object v = f.get(act);
+                if (!(v instanceof List) || ((List<?>) v).isEmpty()) continue;
+                Object first = ((List<?>) v).get(0);
+                if (first != null && first.getClass().getName().endsWith(elementTypeSuffix)) {
+                    return (List<?>) v;
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
+    static void setFieldOfType(Activity act, String typeName, Object value) throws Exception {
+        Class<?> c = act.getClass();
+        while (c != null && c != Object.class) {
+            for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (f.getType().getName().equals(typeName)) {
+                    f.setAccessible(true);
+                    f.set(act, value);
+                    return;
+                }
+            }
+            c = c.getSuperclass();
+        }
+    }
+
+    static class TryDialogue implements Runnable {
+        final Activity act;
+
+        TryDialogue(Activity act) {
+            this.act = act;
+        }
+
+        @Override
+        public void run() {
+            if (sSubmitted.containsKey(act)) return;
+            try {
+                Config c = Config.load(act);
+                if (!c.enabled || !c.oralOther) return;
+                List<?> list = findListField(act, "CommonHwEntity");
+                if (list == null || list.isEmpty()) {
+                    retry(act, this);
+                    return;
+                }
+                ensureDuration(act);
+                injectDialogue(act, list);
+            } catch (Throwable t) {
+                MainHook.write("instant-more dialogue warning " + t + "\n"
+                        + android.util.Log.getStackTraceString(t));
+            }
+        }
+    }
+
+    static void injectDialogue(Activity act, List<?> sentences) throws Exception {
+        ClassLoader cl = act.getClass().getClassLoader();
+        int score = Math.max(0, Math.min(100, Config.load(act).score));
+        Class<?> engClass = Class.forName("com.ekwing.worklib.model.EngineRecordResult", false, cl);
+        Class<?> itemClass = Class.forName("com.ekwing.worklib.model.UserAnswerItem", false, cl);
+        Class<?> uaClass = Class.forName("com.ekwing.worklib.model.UserAnswer", false, cl);
+        ArrayList<Object> items = new ArrayList<Object>();
+        int idx = 0;
+        long started = System.nanoTime();
+        for (Object s : sentences) {
+            if (s == null) continue;
+            String text = String.valueOf(call(s, "getText"));
+            String real = String.valueOf(call(s, "getRealText"));
+            String translation = String.valueOf(call(s, "getTranslation"));
+            String id = String.valueOf(call(s, "getId"));
+            String audio = String.valueOf(call(s, "getAudio"));
+            Object er = Instant.buildEngineResultForText(act, cl, text, idx, score);
+            Object item = itemClass.getConstructor(
+                    engClass, String.class, String.class, String.class,
+                    String.class, String.class, int.class, int.class, int.class)
+                    .newInstance(er, text, real, translation, id, audio,
+                            Integer.valueOf(integer(call(s, "getStart"))),
+                            Integer.valueOf(integer(call(s, "getKeep"))),
+                            Integer.valueOf(integer(call(s, "getRecord_duration"))));
+            items.add(item);
+            idx++;
+        }
+        Object ua = uaClass.getConstructor(String.class, int.class, List.class)
+                .newInstance("对话跟读", Integer.valueOf(durationOf(act)), items);
+        setFieldOfType(act, "com.ekwing.worklib.model.UserAnswer", ua);
+        sSubmitted.put(act, Boolean.TRUE);
+        long ms = (System.nanoTime() - started) / 1000000L;
+        MainHook.write("instant-more dialogue: DONE sentences=" + idx + " localScore=" + score
+                + " elapsedMs=" + ms);
+        Object answers = XposedHelpers.callMethod(act, "j0", ua);
+        MainHook.write("instant-more dialogue: request entities ready → l0 hwdoitem(102)");
+        XposedHelpers.callMethod(act, "l0", answers);
     }
 
     static void debugReady(Activity act) {

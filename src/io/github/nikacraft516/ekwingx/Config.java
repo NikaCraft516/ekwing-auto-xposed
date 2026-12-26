@@ -27,6 +27,8 @@ public class Config {
     boolean recite = false;
     boolean readTarget = false;
     boolean oralReply = false;
+    /** 更多原生朗读/口语题型的实验总开关（按模板族分批适配）。 */
+    boolean oralOther = false;
     /** 为后续听说套题留的字段；旧版 Avalon H5 尚未接入。 */
     boolean exam = false;
     int score = DEFAULT_SCORE;
@@ -158,6 +160,7 @@ public class Config {
                 + "recite=" + (c.recite ? "1" : "0") + "\n"
                 + "target_sentence=" + (c.readTarget ? "1" : "0") + "\n"
                 + "oral_reply=" + (c.oralReply ? "1" : "0") + "\n"
+                + "oral_other=" + (c.oralOther ? "1" : "0") + "\n"
                 + "exam=" + (c.exam ? "1" : "0") + "\n"
                 + "block_update=" + (c.blockUpdate ? "1" : "0") + "\n"
                 + "welcome_seen=" + (c.welcomeSeen ? "1" : "0") + "\n"
@@ -184,6 +187,7 @@ public class Config {
             else if ("recite".equals(k)) c.recite = b;
             else if ("target_sentence".equals(k)) { c.readTarget = b; seenTarget = true; }
             else if ("oral_reply".equals(k)) { c.oralReply = b; seenReply = true; }
+            else if ("oral_other".equals(k)) c.oralOther = b;
             else if ("exam".equals(k)) c.exam = b;
             else if ("block_update".equals(k)) c.blockUpdate = b;
             else if ("welcome_seen".equals(k)) c.welcomeSeen = b;
