@@ -419,6 +419,12 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
                 sOralAct = act;
                 InstantMore.onParagraph(act);
+            } else if ("com.ekwing.study.oral.ReadSentenceTwoAct".equals(cn) && ac.enabled && ac.oralOther) {
+                if (act != sOralAct) {
+                    write("朗读页 " + cn + " → 句子朗读二整体秒做（实验）");
+                }
+                sOralAct = act;
+                InstantMore.onReadSentenceTwo(act);
             } else if (act != sOralAct) {
                 sOralAct = act;
                 write("朗读页 " + cn + " → 暂未适配");
